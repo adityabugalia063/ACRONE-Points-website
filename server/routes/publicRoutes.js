@@ -1,8 +1,11 @@
 import { PlayerService } from '../services/playerService.js';
 import { InventoryService } from '../services/inventoryService.js';
 import { AchievementService } from '../services/achievementService.js';
+import { WaterCastleService } from '../services/waterCastleService.js';
+import { EconomyService } from '../services/economyService.js';
 import { sseService } from '../services/sseService.js';
-import { publicRateLimiter } from '../middleware/rateLimiter.js';
+import { publicRateLimiter, botRateLimiter } from '../middleware/rateLimiter.js';
+import { verifyAdminAuth } from '../middleware/auth.js';
 import { queryAll } from '../db/index.js';
 import { profileResponseCache } from '../services/cacheService.js';
 
@@ -29,10 +32,11 @@ export function registerPublicRoutes(router) {
         });
       }
 
-      // Parallelize stats and recent activity queries
-      const [stats, recentActivity] = await Promise.all([
+      // Parallelize stats, recent activity, and Water Castle state queries
+      const [stats, recentActivity, waterCastle] = await Promise.all([
         PlayerService.getPlayerStats(player.id),
-        PlayerService.getPlayerRecentActivity(player.id, 8)
+        PlayerService.getPlayerRecentActivity(player.id, 8),
+        WaterCastleService.buildCastleState(player)
       ]);
 
       const responsePayload = {
@@ -40,12 +44,16 @@ export function registerPublicRoutes(router) {
           publicPlayerId: player.publicPlayerId,
           displayName: player.displayName,
           avatarUrl: player.avatarUrl,
-          titleBadge: 'Collector',
+          titleBadge: waterCastle.castleLevel >= 10 ? `Abyssal Sovereign (Lv.${waterCastle.castleLevel})` : 'Collector',
           balance: Number(player.balance || 0),
+          attendanceStreak: Number(player.attendanceStreak || 0),
+          longestAttendanceStreak: Number(player.longestAttendanceStreak || 0),
+          lastAttendedAt: player.lastAttendedAt || null,
           createdAt: player.createdAt,
           lastSeenAt: player.lastSeenAt
         },
         stats,
+        waterCastle,
         recentActivity
       };
 
@@ -240,6 +248,173 @@ export function registerPublicRoutes(router) {
         error: 'SEARCH_FAILED',
         message: err.message
       });
+    }
+  });
+
+  // 8. Water Castle State for a Player
+  router.get('/api/public/players/:publicPlayerId/water-castle', publicRateLimiter, async (req, res) => {
+    try {
+      const { publicPlayerId } = req.params;
+      const player = await PlayerService.getPlayerByPublicId(publicPlayerId);
+      if (!player) {
+        return res.status(404).json({
+          error: 'PLAYER_NOT_FOUND',
+          message: `No player found for ID: ${publicPlayerId}`
+        });
+      }
+
+      const waterCastle = await WaterCastleService.buildCastleState(player);
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.status(200).json({
+        player: {
+          publicPlayerId: player.publicPlayerId,
+          displayName: player.displayName,
+          avatarUrl: player.avatarUrl,
+          balance: Number(player.balance || 0),
+          attendanceStreak: Number(player.attendanceStreak || 0),
+          longestAttendanceStreak: Number(player.longestAttendanceStreak || 0),
+          lastAttendedAt: player.lastAttendedAt || null
+        },
+        waterCastle
+      });
+    } catch (err) {
+      return res.status(500).json({
+        error: 'WATER_CASTLE_FETCH_FAILED',
+        message: err.message
+      });
+    }
+  });
+
+  // 9. Contribute GOTI Toward Player's Water Castle (Server-Validated & Atomic)
+  router.post('/api/public/players/:publicPlayerId/water-castle/contribute', publicRateLimiter, async (req, res) => {
+    try {
+      const { publicPlayerId } = req.params;
+      const { amount, idempotencyKey } = req.body || {};
+      const headerKey = req.headers['idempotency-key'];
+
+      const result = await WaterCastleService.contributeGoti({
+        publicPlayerId,
+        amount,
+        idempotencyKey: idempotencyKey || headerKey || null,
+        source: 'website'
+      });
+
+      return res.status(200).json(result);
+    } catch (err) {
+      const status = err.status || 400;
+      return res.status(status).json({
+        ok: false,
+        error: err.code || 'CONTRIBUTION_FAILED',
+        message: err.message,
+        ...(err.remainingRequired !== undefined ? { remainingRequired: err.remainingRequired } : {}),
+        ...(err.balance !== undefined ? { balance: err.balance } : {})
+      });
+    }
+  });
+
+  // 10. Player GOTI Transaction History (Public-safe ledger summary)
+  router.get('/api/public/players/:publicPlayerId/transactions', publicRateLimiter, async (req, res) => {
+    try {
+      const { publicPlayerId } = req.params;
+      const player = await PlayerService.getPlayerByPublicId(publicPlayerId);
+      if (!player) {
+        return res.status(404).json({
+          error: 'PLAYER_NOT_FOUND',
+          message: `No player found for ID: ${publicPlayerId}`
+        });
+      }
+      const limit = parseInt(req.query?.limit || '30', 10);
+      const transactions = await EconomyService.getPlayerTransactions(player.id, limit);
+      return res.status(200).json({
+        publicPlayerId: player.publicPlayerId,
+        transactions
+      });
+    } catch (err) {
+      return res.status(500).json({ error: 'TRANSACTIONS_FETCH_FAILED', message: err.message });
+    }
+  });
+
+  // 11. Water Castle Configured Level Tiers
+  router.get('/api/public/water-castle/levels', publicRateLimiter, async (req, res) => {
+    try {
+      const settings = await WaterCastleService.getCastleSettings();
+      const levels = await WaterCastleService.getLevelConfigs();
+      return res.status(200).json({
+        enabled: settings.enabled,
+        maxLevel: settings.maxLevel,
+        fallbackImage: settings.fallbackImage,
+        levels: levels.filter((l) => l.level <= settings.maxLevel)
+      });
+    } catch (err) {
+      return res.status(500).json({ error: 'FETCH_CASTLE_LEVELS_FAILED', message: err.message });
+    }
+  });
+
+  // 12. Public Economy Overview & Transparent Optional Bundles
+  router.get('/api/public/economy', publicRateLimiter, async (req, res) => {
+    try {
+      const info = await EconomyService.getPublicEconomySummary();
+      res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+      return res.status(200).json(info);
+    } catch (err) {
+      return res.status(500).json({ error: 'FETCH_ECONOMY_FAILED', message: err.message });
+    }
+  });
+
+  // 13. Protected Website Admin Endpoints (Authorized Admin Only)
+  router.get('/api/v1/admin/config', botRateLimiter, verifyAdminAuth, async (req, res) => {
+    try {
+      const data = await EconomyService.getAdminConfig();
+      return res.status(200).json({ success: true, ...data });
+    } catch (err) {
+      return res.status(500).json({ error: 'ADMIN_CONFIG_FETCH_FAILED', message: err.message });
+    }
+  });
+
+  router.post('/api/v1/admin/config', botRateLimiter, verifyAdminAuth, async (req, res) => {
+    try {
+      const updated = await EconomyService.updateAdminConfig(req.body || {});
+      return res.status(200).json({ success: true, ...updated });
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.code || 'ADMIN_CONFIG_UPDATE_FAILED', message: err.message });
+    }
+  });
+
+  router.post('/api/v1/admin/water-castle/config', botRateLimiter, verifyAdminAuth, async (req, res) => {
+    try {
+      const updated = await WaterCastleService.updateCastleConfig(req.body || {});
+      return res.status(200).json({ success: true, ...updated });
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.code || 'ADMIN_CASTLE_UPDATE_FAILED', message: err.message });
+    }
+  });
+
+  router.post('/api/v1/admin/bundles', botRateLimiter, verifyAdminAuth, async (req, res) => {
+    try {
+      await EconomyService.updateBundles(req.body?.bundles || []);
+      const data = await EconomyService.getAdminConfig();
+      return res.status(200).json({ success: true, bundles: data.bundles });
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.code || 'ADMIN_BUNDLES_UPDATE_FAILED', message: err.message });
+    }
+  });
+
+  router.post('/api/v1/admin/players/adjust-goti', botRateLimiter, verifyAdminAuth, async (req, res) => {
+    try {
+      const { youtubeChannelId, publicPlayerId, amountDelta, txType, detail, referenceId, idempotencyKey } = req.body || {};
+      const result = await EconomyService.grantOrAdjustGoti({
+        youtubeChannelId,
+        publicPlayerId,
+        amountDelta,
+        txType: txType || 'admin_adjustment',
+        source: 'admin',
+        detail,
+        referenceId,
+        idempotencyKey: idempotencyKey || req.headers['idempotency-key']
+      });
+      return res.status(200).json(result);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.code || 'ADMIN_ADJUST_FAILED', message: err.message });
     }
   });
 }

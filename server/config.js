@@ -43,6 +43,7 @@ export const config = {
   isProduction,
   isVercel,
   botApiSecret: process.env.BOT_API_SECRET || (isProduction ? '' : 'acrone_dev_secret_change_in_production_998877'),
+  adminApiSecret: process.env.ADMIN_API_SECRET || '',
   tursoDatabaseUrl: process.env.TURSO_DATABASE_URL || '',
   tursoAuthToken: process.env.TURSO_AUTH_TOKEN || '',
   dbPath: process.env.DB_PATH || path.resolve(__dirname, '../data/acrone_collection.db'),

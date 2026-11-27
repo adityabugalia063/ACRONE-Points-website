@@ -64,6 +64,11 @@ export class AchievementService {
       WHERE player_id = ? AND achievement_id = ? AND status = 'unlocked';
     `;
 
+    const [pRow, castleRow] = await Promise.all([
+      queryOne('SELECT balance, attendance_streak, longest_attendance_streak FROM players WHERE id = ?', [playerId]),
+      queryOne('SELECT castle_level, total_goti_spent FROM water_castles WHERE user_id = ?', [playerId])
+    ]);
+
     for (const ach of achievements) {
       let meetsRequirement = false;
 
@@ -80,6 +85,14 @@ export class AchievementService {
           [playerId, ach.code]
         );
         meetsRequirement = Boolean(itemRow && itemRow.quantity > 0);
+      } else if (ach.requirement_type === 'castle_level') {
+        meetsRequirement = Number(castleRow?.castle_level || 0) >= ach.requirement_value;
+      } else if (ach.requirement_type === 'attendance_streak') {
+        meetsRequirement = Math.max(Number(pRow?.attendance_streak || 0), Number(pRow?.longest_attendance_streak || 0)) >= ach.requirement_value;
+      } else if (ach.requirement_type === 'balance') {
+        meetsRequirement = Number(pRow?.balance || 0) >= ach.requirement_value;
+      } else if (ach.requirement_type === 'castle_spent') {
+        meetsRequirement = Number(castleRow?.total_goti_spent || 0) >= ach.requirement_value;
       }
 
       const currentState = existingStates.get(ach.id);
@@ -112,6 +125,10 @@ export class AchievementService {
   }
 
   static async getPlayerAchievements(playerId) {
+    try {
+      await this.evaluatePlayerAchievements(playerId);
+    } catch (_) {}
+
     const rows = await queryAll(
       `SELECT 
          a.id, a.code, a.name, a.description, a.category, a.badge_icon,

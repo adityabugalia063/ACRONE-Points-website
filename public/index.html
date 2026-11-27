@@ -19,7 +19,7 @@
   <link rel="preload" href="/assets/fonts/rajdhani-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
 
   <!-- Full Stylesheet -->
-  <link rel="stylesheet" href="/css/app.css?v=2.4">
+  <link rel="stylesheet" href="/css/app.css?v=3.2">
   <link rel="icon" type="image/svg+xml" href="/assets/badges/first_catch.svg">
 
   <!-- Immediate Route Detection in <head> for Zero-Latency Paint (<30ms LCP) -->
@@ -72,6 +72,7 @@
     .brand-logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
     .brand-icon { width: 32px; height: 32px; border-radius: 8px; background: var(--accent-crimson); display: flex; align-items: center; justify-content: center; }
     .brand-text-accent { font-family: var(--font-heading); font-size: 1.35rem; font-weight: 800; letter-spacing: 1.5px; color: var(--accent-crimson); }
+    .brand-text-secondary { font-family: var(--font-heading); font-size: 1.35rem; font-weight: 700; letter-spacing: 1.5px; color: var(--text-secondary); }
     .home-hero { text-align: center; padding: 60px 16px 40px; }
     .home-hero h1 { font-family: var(--font-heading); font-size: 2.75rem; line-height: 1.1; margin: 0 0 12px; font-weight: 700; letter-spacing: 0.5px; color: var(--text-main); }
     .home-hero p { color: var(--text-secondary); font-size: 1.1rem; max-width: 600px; margin: 0 auto 28px; }
@@ -96,7 +97,7 @@
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">COLLECTION</span></div>
+          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
         </a>
         <div class="header-status-badge" id="sse-indicator" style="display:none;">
           <span class="pulse-dot"></span> Live Sync Active
@@ -108,11 +109,11 @@
       <!-- 1. Home View -->
       <div id="home-view">
         <div class="home-hero">
-          <h1>EVERY CATCH. EVERY GEM.<br><span style="color: var(--accent-crimson);">PUBLIC SHOWCASE.</span></h1>
-          <p>The companion collection viewer for Goti. Play Fishing, Mining, and Mystery Chests during YouTube livestreams and explore your inventory anytime.</p>
+          <h1>EVERY CATCH. EVERY DISCOVERY.<br><span style="color: var(--accent-crimson);">ONE PUBLIC COLLECTION.</span></h1>
+          <p>The read-only companion hub for Goti. Play Fishing, Mining, and Mystery Chests during YouTube livestreams, and inspect public inventories here.</p>
           
           <form id="home-search-form" class="home-search-bar" onsubmit="event.preventDefault(); window.submitHomeSearch && window.submitHomeSearch();">
-            <input type="text" id="home-search-input" class="home-search-input" placeholder="Enter your YouTube username or Collection ID (usr_...)..." autocomplete="off" />
+            <input type="text" id="home-search-input" class="home-search-input" placeholder="Enter your YouTube username or Player ID (usr_...)..." autocomplete="off" />
             <button type="submit" id="home-search-btn" class="home-search-btn" onclick="event.preventDefault(); window.submitHomeSearch && window.submitHomeSearch();">EXPLORE</button>
           </form>
         </div>
@@ -149,15 +150,20 @@
                   if (_av) _av.textContent = window.__PREFILL_ID__.charAt(0).toUpperCase();
                 }
               </script>
-              <div class="profile-role-badge">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-                <span id="profile-role-text">Collector</span>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;">
+                <div class="profile-role-badge" style="margin-top:0;">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                  <span id="profile-role-text">Collector</span>
+                </div>
+                <div class="profile-streak-badge" id="profile-streak-badge" style="display:none;">
+                  🔥 <span id="profile-hero-streak">0</span> Stream Streak
+                </div>
               </div>
             </div>
           </div>
           <div class="profile-actions">
             <div class="profile-balance-widget">
-              <span class="balance-badge-label">BALANCE</span>
+              <span class="balance-badge-label">GOTI BALANCE</span>
               <span class="balance-badge-val" id="profile-hero-balance">...</span>
             </div>
             <button class="btn-action" onclick="window.copyProfileLink && window.copyProfileLink()">
@@ -186,6 +192,10 @@
       </div>
     </main>
 
+    <div class="modal-overlay" id="item-modal" onclick="window.closeModalOnBackdrop && window.closeModalOnBackdrop(event)">
+      <div class="modal-box" id="modal-box"></div>
+    </div>
+
     <!-- Synchronous Routing Switch for Instant FCP & LCP (<50ms) -->
     <script>
       (function() {
@@ -207,6 +217,6 @@
   </div>
 
   <!-- Client Application with Defer -->
-  <script src="/js/app.js?v=2.4" defer></script>
+  <script src="/js/app.js?v=3.2" defer></script>
 </body>
 </html>

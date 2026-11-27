@@ -1,6 +1,8 @@
 import { PlayerService } from '../services/playerService.js';
 import { InventoryService } from '../services/inventoryService.js';
 import { AchievementService } from '../services/achievementService.js';
+import { WaterCastleService } from '../services/waterCastleService.js';
+import { EconomyService } from '../services/economyService.js';
 import { verifyBotAuth } from '../middleware/auth.js';
 import { botRateLimiter } from '../middleware/rateLimiter.js';
 import { queryOne, queryAll } from '../db/index.js';
@@ -332,6 +334,140 @@ export function registerBotRoutes(router) {
         error: 'ACHIEVEMENT_SYNC_FAILED',
         message: err.message
       });
+    }
+  });
+
+  // 11. Water Castle Config Read & Sync
+  router.get('/api/v1/bot/water-castle/config', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const settings = await WaterCastleService.getCastleSettings();
+      const levels = await WaterCastleService.getLevelConfigs();
+      return res.status(200).json({ success: true, settings, levels });
+    } catch (err) {
+      return res.status(500).json({ error: 'CASTLE_CONFIG_FETCH_FAILED', message: err.message });
+    }
+  });
+
+  router.post('/api/v1/bot/water-castle/config', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const result = await WaterCastleService.updateCastleConfig(req.body || {});
+      return res.status(200).json({ success: true, ...result });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.code || 'CASTLE_CONFIG_UPDATE_FAILED', message: err.message });
+    }
+  });
+
+  // 12. Water Castle Bot Contribution & State Sync
+  router.post('/api/v1/bot/water-castle/contribute', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const { youtubeChannelId, publicPlayerId, amount, idempotencyKey, eventId, botAlreadyDeducted, botBalance, botRevision } = req.body || {};
+      const idem = idempotencyKey || eventId || req.headers['idempotency-key'] || null;
+      const result = await WaterCastleService.contributeGoti({
+        youtubeChannelId,
+        publicPlayerId,
+        amount,
+        idempotencyKey: idem,
+        source: 'bot',
+        botAlreadyDeducted: Boolean(botAlreadyDeducted),
+        botBalance,
+        botRevision
+      });
+      return res.status(200).json(result);
+    } catch (err) {
+      return res.status(err.status || 400).json({
+        error: err.code || 'CASTLE_CONTRIBUTION_FAILED',
+        message: err.message
+      });
+    }
+  });
+
+  router.post('/api/v1/bot/water-castle/sync', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const { youtubeChannelId, castleLevel, currentContribution, totalGotiSpent } = req.body || {};
+      if (!youtubeChannelId) {
+        return res.status(400).json({ error: 'BAD_REQUEST', message: 'youtubeChannelId is required' });
+      }
+      const state = await WaterCastleService.syncPlayerCastleFromBot({
+        youtubeChannelId,
+        castleLevel,
+        currentContribution,
+        totalGotiSpent
+      });
+      return res.status(200).json({ success: true, waterCastle: state });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.code || 'CASTLE_SYNC_FAILED', message: err.message });
+    }
+  });
+
+  // 13. Economy Pending Website Spends Pull & Acknowledge (prevents bot overwrites)
+  router.get('/api/v1/bot/economy/pending', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const youtubeChannelId = req.query?.youtubeChannelId || null;
+      const data = await EconomyService.getPendingBotSync(youtubeChannelId);
+      return res.status(200).json(data);
+    } catch (err) {
+      return res.status(500).json({ error: 'ECONOMY_PENDING_FAILED', message: err.message });
+    }
+  });
+
+  router.post('/api/v1/bot/economy/ack', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const { transactionIds } = req.body || {};
+      const result = await EconomyService.ackBotDeductions(transactionIds);
+      return res.status(200).json(result);
+    } catch (err) {
+      return res.status(500).json({ error: 'ECONOMY_ACK_FAILED', message: err.message });
+    }
+  });
+
+  // 14. Economy & Attendance Configuration Sync
+  router.post('/api/v1/bot/economy/config', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const updated = await EconomyService.updateAdminConfig(req.body || {});
+      return res.status(200).json({ success: true, ...updated });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.code || 'ECONOMY_CONFIG_FAILED', message: err.message });
+    }
+  });
+
+  // 15. Bot Transaction Ledger Sync & Authorized GOTI Grant
+  router.post('/api/v1/bot/economy/transactions', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const { transactions } = req.body || {};
+      const result = await EconomyService.syncBotTransactions(transactions);
+      return res.status(200).json(result);
+    } catch (err) {
+      return res.status(500).json({ error: 'TRANSACTIONS_SYNC_FAILED', message: err.message });
+    }
+  });
+
+  router.post('/api/v1/bot/economy/grant', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const { youtubeChannelId, publicPlayerId, amountDelta, txType, detail, referenceId, idempotencyKey } = req.body || {};
+      const result = await EconomyService.grantOrAdjustGoti({
+        youtubeChannelId,
+        publicPlayerId,
+        amountDelta,
+        txType: txType || 'bot_grant',
+        source: 'bot',
+        detail,
+        referenceId,
+        idempotencyKey: idempotencyKey || req.headers['idempotency-key']
+      });
+      return res.status(200).json(result);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.code || 'GOTI_GRANT_FAILED', message: err.message });
+    }
+  });
+
+  // 16. Stream Attendance Streak Sync
+  router.post('/api/v1/bot/attendance/sync', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const { session, attendanceRecords } = req.body || {};
+      const result = await EconomyService.syncStreamAttendance({ session, attendanceRecords });
+      return res.status(200).json(result);
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.code || 'ATTENDANCE_SYNC_FAILED', message: err.message });
     }
   });
 }

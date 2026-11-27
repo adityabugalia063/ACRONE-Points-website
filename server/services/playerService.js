@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
-import { queryOne, queryAll, execute } from '../db/index.js';
+import { queryOne, queryAll, execute, withTransaction, txnQueryOne, txnExecute } from '../db/index.js';
 import { config } from '../config.js';
 import { sseService } from './sseService.js';
 import { playerCache, searchCache, profileResponseCache } from './cacheService.js';
+import { WaterCastleService } from './waterCastleService.js';
 
 export class PlayerService {
   /**
@@ -46,15 +47,24 @@ export class PlayerService {
       };
     }
 
-    // Create new player with stable opaque public ID
+    // Create new player with stable opaque public ID & initial Level 0 Water Castle
     const newId = crypto.randomUUID();
     const publicPlayerId = 'usr_' + crypto.randomBytes(6).toString('hex');
 
-    await execute(
-      `INSERT INTO players (id, youtube_channel_id, public_player_id, display_name, avatar_url, created_at, updated_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [newId, youtubeChannelId, publicPlayerId, cleanName, cleanAvatar, now, now, now]
-    );
+    await withTransaction(async (txn) => {
+      await txnExecute(
+        txn,
+        `INSERT INTO players (id, youtube_channel_id, public_player_id, display_name, avatar_url, created_at, updated_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [newId, youtubeChannelId, publicPlayerId, cleanName, cleanAvatar, now, now, now]
+      );
+      await txnExecute(
+        txn,
+        `INSERT OR IGNORE INTO water_castles (user_id, castle_level, current_upgrade_contribution, total_goti_spent, created_at, updated_at)
+         VALUES (?, 0, 0, 0, ?, ?)`,
+        [newId, now, now]
+      );
+    });
 
     playerCache.clear();
     profileResponseCache.clear();
@@ -81,10 +91,14 @@ export class PlayerService {
     const isPublicId = clean.toLowerCase().startsWith('usr_');
     const player = await queryOne(
       isPublicId
-        ? `SELECT id, youtube_channel_id, public_player_id, display_name, avatar_url, balance, balance_revision, balance_updated_at, created_at, updated_at, last_seen_at
+        ? `SELECT id, youtube_channel_id, public_player_id, display_name, avatar_url, balance, balance_revision, balance_updated_at,
+                  attendance_streak, longest_attendance_streak, last_qualified_stream_id, last_attended_at,
+                  created_at, updated_at, last_seen_at
            FROM players 
            WHERE public_player_id = ?`
-        : `SELECT id, youtube_channel_id, public_player_id, display_name, avatar_url, balance, balance_revision, balance_updated_at, created_at, updated_at, last_seen_at
+        : `SELECT id, youtube_channel_id, public_player_id, display_name, avatar_url, balance, balance_revision, balance_updated_at,
+                  attendance_streak, longest_attendance_streak, last_qualified_stream_id, last_attended_at,
+                  created_at, updated_at, last_seen_at
            FROM players 
            WHERE display_name = ? COLLATE NOCASE OR public_player_id = ?`,
       isPublicId ? [clean] : [clean, clean]
@@ -100,6 +114,10 @@ export class PlayerService {
       balance: Number(player.balance || 0),
       balanceRevision: Number(player.balance_revision || 0),
       balanceUpdatedAt: player.balance_updated_at,
+      attendanceStreak: Number(player.attendance_streak || 0),
+      longestAttendanceStreak: Number(player.longest_attendance_streak || 0),
+      lastQualifiedStreamId: player.last_qualified_stream_id || '',
+      lastAttendedAt: player.last_attended_at || null,
       createdAt: player.created_at,
       updatedAt: player.updated_at,
       lastSeenAt: player.last_seen_at
@@ -299,6 +317,8 @@ export class PlayerService {
       unlockedAt: a.unlocked_at
     }));
 
+    const waterCastle = await WaterCastleService.buildCastleState(player);
+
     return {
       player: {
         publicPlayerId: player.public_player_id,
@@ -306,10 +326,15 @@ export class PlayerService {
         avatarUrl: player.avatar_url,
         balance: Number(player.balance || 0),
         balanceRevision: Number(player.balance_revision || 0),
+        attendanceStreak: Number(player.attendance_streak || 0),
+        longestAttendanceStreak: Number(player.longest_attendance_streak || 0),
+        lastQualifiedStreamId: player.last_qualified_stream_id || '',
+        lastAttendedAt: player.last_attended_at || null,
         createdAt: player.created_at,
         lastSeenAt: player.last_seen_at
       },
       stats,
+      waterCastle,
       inventory,
       achievements
     };
@@ -317,7 +342,8 @@ export class PlayerService {
 
   /**
    * Synchronizes player balance snapshot from local Streamer.bot points ledger.
-   * Enforces monotonic revisions and broadcasts updates via SSE.
+   * Enforces monotonic bot revisions, subtracts any unacknowledged website spends so
+   * Water Castle deductions on the website are never overwritten, and broadcasts via SSE.
    */
   static async syncPlayerBalance({ youtubeChannelId, balance, revision, eventId }) {
     if (!youtubeChannelId || typeof youtubeChannelId !== 'string') {
@@ -342,63 +368,108 @@ export class PlayerService {
 
     const now = Date.now();
 
-    // Look up or auto-register player
-    let player = await queryOne(
-      'SELECT id, public_player_id, balance, balance_revision FROM players WHERE youtube_channel_id = ?',
+    // Ensure player exists outside or inside txn
+    let existingPlayer = await queryOne(
+      'SELECT id FROM players WHERE youtube_channel_id = ?',
       [youtubeChannelId]
     );
 
-    if (!player) {
-      const upserted = await this.upsertPlayer({
+    if (!existingPlayer) {
+      await this.upsertPlayer({
         youtubeChannelId,
         displayName: 'Collector'
       });
-      player = await queryOne(
-        'SELECT id, public_player_id, balance, balance_revision FROM players WHERE id = ?',
-        [upserted.id]
-      );
     }
 
-    const currentRevision = Number(player.balance_revision || 0);
-    const currentBalance = Number(player.balance || 0);
+    const outcome = await withTransaction(async (txn) => {
+      const player = await txnQueryOne(
+        txn,
+        'SELECT id, public_player_id, balance, balance_revision, bot_reported_balance, bot_balance_revision FROM players WHERE youtube_channel_id = ?',
+        [youtubeChannelId]
+      );
 
-    // Reject stale revisions: older balance revisions cannot overwrite newer balances
-    if (numRevision < currentRevision) {
+      // Compare against bot_balance_revision (or balance_revision when no website deduction occurred yet)
+      const currentBotRev = Number(player.bot_balance_revision || 0);
+      const currentEffectiveBalance = Number(player.balance || 0);
+      const currentTotalRev = Number(player.balance_revision || 0);
+
+      // Reject stale bot revisions
+      if (numRevision < currentBotRev || (currentBotRev === 0 && currentTotalRev > 0 && numRevision < currentTotalRev)) {
+        return {
+          stale: true,
+          balance: currentEffectiveBalance,
+          revision: Math.max(currentBotRev, currentTotalRev),
+          publicPlayerId: player.public_player_id,
+          pendingWebsiteDeductions: 0
+        };
+      }
+
+      // Check unacknowledged website spends (e.g. Water Castle contributions made on the website
+      // that the desktop bot hasn't pulled/acknowledged yet) so they are never overwritten.
+      const unackedRow = await txnQueryOne(
+        txn,
+        `SELECT COALESCE(SUM(ABS(amount_delta)), 0) as unacked
+         FROM goti_transactions
+         WHERE player_id = ? AND source = 'website' AND bot_acked = 0 AND amount_delta < 0;`,
+        [player.id]
+      );
+      const pendingWebsiteDeductions = Number(unackedRow?.unacked || 0);
+      const effectiveBalance = Math.max(0, numBalance - pendingWebsiteDeductions);
+      const nextServerRev = Math.max(currentTotalRev + 1, numRevision);
+
+      await txnExecute(
+        txn,
+        `UPDATE players
+         SET balance = ?,
+             balance_revision = ?,
+             bot_reported_balance = ?,
+             bot_balance_revision = ?,
+             balance_updated_at = ?,
+             updated_at = ?
+         WHERE id = ?`,
+        [effectiveBalance, nextServerRev, numBalance, numRevision, now, now, player.id]
+      );
+
+      return {
+        stale: false,
+        balance: effectiveBalance,
+        revision: numRevision,
+        serverRevision: nextServerRev,
+        pendingWebsiteDeductions,
+        publicPlayerId: player.public_player_id
+      };
+    });
+
+    if (outcome.stale) {
       return {
         success: true,
         stale: true,
         message: 'Stale revision ignored',
-        balance: currentBalance,
-        revision: currentRevision,
-        publicPlayerId: player.public_player_id
+        balance: outcome.balance,
+        revision: outcome.revision,
+        publicPlayerId: outcome.publicPlayerId
       };
     }
-
-    // Update player balance and revision
-    await execute(
-      `UPDATE players
-       SET balance = ?, balance_revision = ?, balance_updated_at = ?, updated_at = ?
-       WHERE id = ?`,
-      [numBalance, numRevision, now, now, player.id]
-    );
 
     playerCache.clear();
     profileResponseCache.clear();
 
     // Broadcast SSE update to public profile in real-time
     try {
-      sseService.broadcastToPlayer(player.public_player_id, 'balance_updated', {
-        balance: numBalance,
-        revision: numRevision,
+      sseService.broadcastToPlayer(outcome.publicPlayerId, 'balance_updated', {
+        balance: outcome.balance,
+        revision: outcome.serverRevision,
         updatedAt: now
       });
     } catch (_) {}
 
     return {
       success: true,
-      balance: numBalance,
-      revision: numRevision,
-      publicPlayerId: player.public_player_id
+      balance: outcome.balance,
+      revision: outcome.revision,
+      serverRevision: outcome.serverRevision,
+      pendingWebsiteDeductions: outcome.pendingWebsiteDeductions,
+      publicPlayerId: outcome.publicPlayerId
     };
   }
 }

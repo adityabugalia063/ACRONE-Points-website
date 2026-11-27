@@ -90,6 +90,43 @@ export function verifyBotAuth(req, res, next) {
   next();
 }
 
+/**
+ * Authorizes admin configuration requests on the website API.
+ * Uses ADMIN_API_SECRET when configured, or falls back to BOT_API_SECRET.
+ * Never exposes secrets to clients and uses constant-time comparison.
+ */
+export function verifyAdminAuth(req, res, next) {
+  const configuredAdminSecret = config.adminApiSecret || config.botApiSecret;
+  if (!configuredAdminSecret) {
+    return res.status(403).json({
+      error: 'ADMIN_AUTH_UNCONFIGURED',
+      message: 'Admin secret is not configured on the server.'
+    });
+  }
+
+  const headerSecret = req.headers['x-admin-secret'];
+  const authHeader = req.headers['authorization'];
+  const bearerSecret = (authHeader && authHeader.startsWith('Bearer ')) ? authHeader.slice(7).trim() : '';
+  const supplied = (typeof headerSecret === 'string' && headerSecret.trim()) || bearerSecret;
+
+  if (!supplied) {
+    return res.status(401).json({
+      error: 'ADMIN_UNAUTHORIZED',
+      message: 'Administrator credentials are required.'
+    });
+  }
+
+  if (!safeCompare(supplied, configuredAdminSecret)) {
+    return res.status(403).json({
+      error: 'ADMIN_FORBIDDEN',
+      message: 'Invalid administrator credentials.'
+    });
+  }
+
+  req.authMethod = 'admin';
+  next();
+}
+
 function safeCompare(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const bufA = Buffer.from(a);

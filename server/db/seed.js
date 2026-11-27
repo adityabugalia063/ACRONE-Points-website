@@ -296,13 +296,309 @@ export const ACHIEVEMENTS = [
     requirement_type: 'specific_item',
     requirement_value: 1,
     sort_order: 10
+  },
+  {
+    id: 'ach_angler_40',
+    code: 'angler_40',
+    name: 'Legend of the Sea',
+    description: 'Discover and currently own at least 40 unique fish species.',
+    category: 'fish',
+    badge_icon: '/assets/badges/angler_50.svg',
+    requirement_type: 'unique_count',
+    requirement_value: 40,
+    sort_order: 11
+  },
+  {
+    id: 'ach_miner_35',
+    code: 'miner_35',
+    name: 'Core Excavator',
+    description: 'Discover and currently own at least 35 unique mineral specimens.',
+    category: 'mining',
+    badge_icon: '/assets/badges/miner_35.svg',
+    requirement_type: 'unique_count',
+    requirement_value: 35,
+    sort_order: 12
+  },
+  {
+    id: 'ach_chest_master',
+    code: 'chest_master',
+    name: 'Relic Hoarder',
+    description: 'Unlock and own at least 10 mystery chest curiosities.',
+    category: 'chest',
+    badge_icon: '/assets/badges/chest_master.svg',
+    requirement_type: 'unique_count',
+    requirement_value: 10,
+    sort_order: 13
+  },
+  {
+    id: 'ach_grand_collector_50',
+    code: 'grand_collector_50',
+    name: 'Museum Curator',
+    description: 'Hold a combined collection of at least 50 unique items across all categories.',
+    category: 'all',
+    badge_icon: '/assets/badges/grand_collector_50.svg',
+    requirement_type: 'unique_count',
+    requirement_value: 50,
+    sort_order: 14
+  },
+  {
+    id: 'ach_hoarder_250',
+    code: 'hoarder_250',
+    name: "Dragon's Hoard",
+    description: 'Amass a total inventory quantity of 250 or more items.',
+    category: 'all',
+    badge_icon: '/assets/badges/dragon_hoard.svg',
+    requirement_type: 'total_count',
+    requirement_value: 250,
+    sort_order: 15
+  },
+  {
+    id: 'ach_castle_1',
+    code: 'castle_1',
+    name: 'Castle Groundbreaking',
+    description: 'Evolve your personal Water Castle to Level 1.',
+    category: 'special',
+    badge_icon: '/assets/badges/castle_1.svg',
+    requirement_type: 'castle_level',
+    requirement_value: 1,
+    sort_order: 16
+  },
+  {
+    id: 'ach_castle_5',
+    code: 'castle_5',
+    name: 'Aqua Citadel',
+    description: 'Evolve your personal Water Castle to Level 5.',
+    category: 'special',
+    badge_icon: '/assets/badges/castle_5.svg',
+    requirement_type: 'castle_level',
+    requirement_value: 5,
+    sort_order: 17
+  },
+  {
+    id: 'ach_castle_10',
+    code: 'castle_10',
+    name: 'Abyssal Sovereign',
+    description: 'Evolve your personal Water Castle to Level 10.',
+    category: 'special',
+    badge_icon: '/assets/badges/castle_10.svg',
+    requirement_type: 'castle_level',
+    requirement_value: 10,
+    sort_order: 18
+  },
+  {
+    id: 'ach_castle_25',
+    code: 'castle_25',
+    name: 'Atlantis Emperor',
+    description: 'Evolve your personal Water Castle to Level 25.',
+    category: 'special',
+    badge_icon: '/assets/badges/castle_25.svg',
+    requirement_type: 'castle_level',
+    requirement_value: 25,
+    sort_order: 19
+  },
+  {
+    id: 'ach_castle_50',
+    code: 'castle_50',
+    name: 'Lord of the Ocean',
+    description: 'Reach the ultimate Max Water Castle Level 50.',
+    category: 'special',
+    badge_icon: '/assets/badges/castle_50.svg',
+    requirement_type: 'castle_level',
+    requirement_value: 50,
+    sort_order: 20
+  },
+  {
+    id: 'ach_streak_3',
+    code: 'streak_3',
+    name: 'Stream Regular',
+    description: 'Maintain a qualifying stream attendance streak of 3 streams.',
+    category: 'special',
+    badge_icon: '/assets/badges/streak_3.svg',
+    requirement_type: 'attendance_streak',
+    requirement_value: 3,
+    sort_order: 21
+  },
+  {
+    id: 'ach_streak_7',
+    code: 'streak_7',
+    name: 'Dedicated Viewer',
+    description: 'Maintain a qualifying stream attendance streak of 7 streams.',
+    category: 'special',
+    badge_icon: '/assets/badges/streak_7.svg',
+    requirement_type: 'attendance_streak',
+    requirement_value: 7,
+    sort_order: 22
+  },
+  {
+    id: 'ach_streak_14',
+    code: 'streak_14',
+    name: 'Stream Champion',
+    description: 'Maintain a qualifying stream attendance streak of 14 streams.',
+    category: 'special',
+    badge_icon: '/assets/badges/streak_14.svg',
+    requirement_type: 'attendance_streak',
+    requirement_value: 14,
+    sort_order: 23
+  },
+  {
+    id: 'ach_streak_30',
+    code: 'streak_30',
+    name: 'Iron Attendance',
+    description: 'Maintain a qualifying stream attendance streak of 30 streams.',
+    category: 'special',
+    badge_icon: '/assets/badges/streak_30.svg',
+    requirement_type: 'attendance_streak',
+    requirement_value: 30,
+    sort_order: 24
+  },
+  {
+    id: 'ach_goti_tycoon',
+    code: 'goti_tycoon',
+    name: 'GOTI Tycoon',
+    description: 'Amass a personal fortune of 50,000 or more GOTI.',
+    category: 'special',
+    badge_icon: '/assets/badges/goti_tycoon.svg',
+    requirement_type: 'balance',
+    requirement_value: 50000,
+    sort_order: 25
+  },
+  {
+    id: 'ach_castle_benefactor',
+    code: 'castle_benefactor',
+    name: 'Castle Benefactor',
+    description: 'Contribute a cumulative total of 25,000+ GOTI to Water Castle upgrades.',
+    category: 'special',
+    badge_icon: '/assets/badges/castle_benefactor.svg',
+    requirement_type: 'castle_spent',
+    requirement_value: 25000,
+    sort_order: 26
+  }
+];
+
+export function defaultCastleImagePath(level) {
+  const lvl = Math.max(0, parseInt(level, 10) || 0);
+  if (lvl <= 50) {
+    return `/assets/castles/water_castle_level_${String(lvl).padStart(2, '0')}.png`;
+  }
+  return '/assets/castles/fallback_castle.svg';
+}
+
+export const DEFAULT_CASTLE_LEVELS = [
+  { level: 0, requiredGoti: 500, title: 'Tidepool Shack', desc: 'A modest wooden stilt hut rising from tranquil coastal shallows.' },
+  { level: 1, requiredGoti: 1200, title: 'Harbor Bastion', desc: 'Reinforced sea walls with twin lantern piers and a shallow moat.' },
+  { level: 2, requiredGoti: 2500, title: 'Coral Watchkeep', desc: 'Carved limestone keep ringed by bioluminescent coral channels.' },
+  { level: 3, requiredGoti: 4500, title: 'Breaker Fortress', desc: 'Twin corner turrets deflecting ocean swells across carved breakwaters.' },
+  { level: 4, requiredGoti: 7500, title: 'Sapphire Aqueduct', desc: 'Elevated water channels feeding cascading reservoir terraces.' },
+  { level: 5, requiredGoti: 12000, title: 'Tidecaller Spire', desc: 'Central hydro-spire crowned with shimmering azure conduits.' },
+  { level: 6, requiredGoti: 18000, title: 'Riptide Stronghold', desc: 'Fortified seawall ramparts with three towering water-prism spires.' },
+  { level: 7, requiredGoti: 26000, title: 'Nautilus Citadel', desc: 'Spiral aqueduct arches and crystalline surge basins glow at twilight.' },
+  { level: 8, requiredGoti: 37000, title: 'Monsoon Rampart', desc: 'Cascading multi-tier waterfalls shield the inner obsidian courtyard.' },
+  { level: 9, requiredGoti: 52000, title: 'Deepwater Sanctuary', desc: 'Ancient maritime arches resonating with ocean harmonics.' },
+  { level: 10, requiredGoti: 70000, title: 'Abyssal Palace', desc: 'A monumental deep-sea palace with luminous hydro-arches.' },
+  { level: 11, requiredGoti: 95000, title: 'Kraken Ward Keep', desc: 'Crimson-trimmed sea bastions towering over twin abyssal falls.' },
+  { level: 12, requiredGoti: 125000, title: 'Tempest Spire Crown', desc: 'Storm-forged towers channeling lightning and ocean currents.' },
+  { level: 13, requiredGoti: 165000, title: 'Pelagic Grand Cathedral', desc: 'Soaring vaulted water arches crowned in glowing sea-glass.' },
+  { level: 14, requiredGoti: 215000, title: 'Siren Tide Fortress', desc: 'Prism monoliths guarding a multi-tiered coastal citadel.' },
+  { level: 15, requiredGoti: 275000, title: 'Leviathan Sovereign Keep', desc: 'Colossal royal sea bastion guarded by gilded trident obelisks.' },
+  { level: 16, requiredGoti: 350000, title: 'Celestial Trench Spire', desc: 'Starlight-infused ocean sanctuary rising over sapphire cascades.' },
+  { level: 17, requiredGoti: 440000, title: 'Astral Hydro Bastion', desc: 'Crystalline twin citadels linked by luminous aqueduct bridges.' },
+  { level: 18, requiredGoti: 550000, title: 'Primordial Ocean Crown', desc: 'Ancient royal stronghold radiating azure mist and gilded crests.' },
+  { level: 19, requiredGoti: 700000, title: 'Imperial Maelstrom Seat', desc: 'Commanding abyssal fortress harnessing swirling ocean tides.' },
+  { level: 20, requiredGoti: 850000, title: 'Azure Cascade Sanctuary', desc: 'Monumental crystal-domed terrace crowned in surging waterfalls.' },
+  { level: 21, requiredGoti: 1020000, title: 'Gilded Seamount Keep', desc: 'Sunlit marble ramparts standing sentinel above turquoise shoals.' },
+  { level: 22, requiredGoti: 1200000, title: 'Trident Gate Bastion', desc: 'Great arched sea gate welcoming fleets into protected waters.' },
+  { level: 23, requiredGoti: 1400000, title: 'Aquaforge Stronghold', desc: 'Tidal conduits channel pressurized ocean energy through dual towers.' },
+  { level: 24, requiredGoti: 1620000, title: 'Sovereign Lagoon Keep', desc: 'Vaulted sapphire halls rising from an emerald lagoon oasis.' },
+  { level: 25, requiredGoti: 1850000, title: 'Starwater Citadel', desc: 'Silver-inlaid spires gleaming with starlit tidal reservoirs.' },
+  { level: 26, requiredGoti: 2100000, title: 'Brinecrest Cathedral', desc: 'Twin rose-glass rosewindows overlooking foaming sea precipices.' },
+  { level: 27, requiredGoti: 2380000, title: 'Stormvault Bulwark', desc: 'Heavy cliffside bastion fortified against hurricane swells.' },
+  { level: 28, requiredGoti: 2680000, title: 'Oceanic Observatory', desc: 'Astral brass rings crown the central azure hydro-dome.' },
+  { level: 29, requiredGoti: 3000000, title: 'Pearlescent Grand Hold', desc: 'Mother-of-pearl facades cascading into five symmetrical falls.' },
+  { level: 30, requiredGoti: 3350000, title: 'Tidal Sovereign Palace', desc: 'Imperial tier seat uniting grand harbor bridges and triple spires.' },
+  { level: 31, requiredGoti: 3750000, title: 'Glacierflame Keep', desc: 'Frosted sapphire pinnacles alight with eternal blue beacons.' },
+  { level: 32, requiredGoti: 4200000, title: 'Crystaltide Stronghold', desc: 'Translucent prism buttresses refracting ocean sunlight.' },
+  { level: 33, requiredGoti: 4700000, title: 'Mariner High Sanctuary', desc: 'High seawall parapets circling an ornate gilded dome.' },
+  { level: 34, requiredGoti: 5250000, title: 'Hydromancer Acropolis', desc: 'Ascending aqueduct tiers suspended between turquoise spires.' },
+  { level: 35, requiredGoti: 5850000, title: 'CobaltCrown Fortress', desc: 'Five-spire coastal crown ringing a radiant central vortex.' },
+  { level: 36, requiredGoti: 6500000, title: 'Aetherwave Keep', desc: 'Levitating rune stones hover above the azure gatehouse.' },
+  { level: 37, requiredGoti: 7200000, title: 'Sunlit Coral Citadel', desc: 'Gilded arches framed by towering turquoise waterfalls.' },
+  { level: 38, requiredGoti: 8000000, title: 'Tsunami Ward Fortress', desc: 'Colossal wave-breaker bastions shielding radiant inner courts.' },
+  { level: 39, requiredGoti: 8900000, title: 'Sapphire Pantheon', desc: 'Colonaded ocean temple crowned in azure celestial fire.' },
+  { level: 40, requiredGoti: 9900000, title: 'Mythic Atlantis Hall', desc: 'Ancient sunken-style capital restored in radiant sapphire splendor.' },
+  { level: 41, requiredGoti: 11000000, title: 'Auric Tide Sanctum', desc: 'Golden winged crests flank twin luminous ocean fountains.' },
+  { level: 42, requiredGoti: 12200000, title: 'Tempest Sovereign Spire', desc: 'Sky-piercing hydro needles crackling with azure storm arcs.' },
+  { level: 43, requiredGoti: 13500000, title: 'Eternal Current Keep', desc: 'Endless triple waterfalls thunder beneath sapphire bridges.' },
+  { level: 44, requiredGoti: 15000000, title: 'Starfall Sea Cathedral', desc: 'Astral glass domes luminous beneath pelagic constellations.' },
+  { level: 45, requiredGoti: 16800000, title: 'Hydroking Imperial Hold', desc: 'Majestic five-tier sovereign fortress forged of marble and gold.' },
+  { level: 46, requiredGoti: 18800000, title: 'Vortex Crown Citadel', desc: 'Swirling arcane rings orbit an imperial sapphire crown tower.' },
+  { level: 47, requiredGoti: 21000000, title: 'Celestial Ocean Bastion', desc: 'Heavenly azure gatehouse guarded by winged golden sentinels.' },
+  { level: 48, requiredGoti: 23500000, title: 'Empyrean Tide Palace', desc: 'Radiant halo spires pouring waterfalls of liquid starlight.' },
+  { level: 49, requiredGoti: 26500000, title: 'Ascendant Abyssal Seat', desc: 'The final step before mythic ocean divinity.' },
+  { level: 50, requiredGoti: 0, title: 'Mythic Acrone Ocean Citadel', desc: 'Maximum mastery: the legendary sovereign Level 50 Water Castle of the realm.' }
+];
+
+export const DEFAULT_ECONOMY_CONFIG = {
+  water_castle_enabled: 'true',
+  max_castle_level: '50',
+  fallback_castle_image: '/assets/castles/fallback_castle.svg',
+  min_qualifying_watch_minutes: '15',
+  stream_grace_minutes: '10',
+  min_stream_duration_minutes: '15',
+  watch_interval_minutes: '10',
+  watch_points_per_interval: '3',
+  watch_earning_enabled: 'true',
+  daily_enabled: 'true',
+  daily_points: '10',
+  streaks_enabled: 'true',
+  streak_milestone_days: '10',
+  streak_milestone_bonus: '100',
+  streak_milestone_bonus_increment: '50',
+  attendance_stream_reward_points: '0',
+  attendance_streak_daily_bonus_per_level: '0',
+  daily_earn_cap: '0',
+  daily_wager_limit: '0',
+  first_chat_bonus_points: '21',
+  member_multiplier: '1.4',
+  bundles_enabled: 'true'
+};
+
+export const DEFAULT_GOTI_BUNDLES = [
+  {
+    id: 'bundle_supporter_pouch',
+    name: 'Supporter GOTI Pouch',
+    gotiAmount: 5000,
+    priceDisplay: '$1.99',
+    priceCents: 199,
+    currency: 'USD',
+    description: 'Optional fixed-quantity GOTI supporter pack. Everything in the game remains earnable for free.',
+    sortOrder: 1
+  },
+  {
+    id: 'bundle_tidekeeper_chest',
+    name: 'Tidekeeper GOTI Chest',
+    gotiAmount: 15000,
+    priceDisplay: '$4.99',
+    priceCents: 499,
+    currency: 'USD',
+    description: 'Fixed 15,000 GOTI bundle with transparent pricing and zero randomized rewards.',
+    sortOrder: 2
+  },
+  {
+    id: 'bundle_abyssal_vault',
+    name: 'Abyssal Sovereign Vault',
+    gotiAmount: 40000,
+    priceDisplay: '$9.99',
+    priceCents: 999,
+    currency: 'USD',
+    description: 'Fixed 40,000 GOTI supporter vault for accelerated Water Castle construction.',
+    sortOrder: 3
   }
 ];
 
 /**
- * Non-destructive catalogue seeder.
+ * Non-destructive catalogue, Water Castle & Economy seeder.
  * Safe to run against production or any database.
- * NEVER deletes or alters player balances, inventories, or events.
+ * NEVER deletes or alters player balances, castles, inventories, or events.
  */
 export async function seedCatalog(client = null) {
   const db = client || getDbClient();
@@ -389,6 +685,84 @@ export async function seedCatalog(client = null) {
       ]
     });
   }
+
+  // 4. Seed / upgrade Water Castle Level Configs (0..50 PNG assets, preserving custom admin values)
+  const now = Date.now();
+  const sqlLevel = `
+    INSERT OR IGNORE INTO castle_level_configs (castle_level, required_goti, castle_image, title, description, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?);
+  `;
+  for (const lvl of DEFAULT_CASTLE_LEVELS) {
+    await db.execute({
+      sql: sqlLevel,
+      args: [
+        lvl.level,
+        lvl.requiredGoti,
+        defaultCastleImagePath(lvl.level),
+        lvl.title,
+        lvl.desc,
+        now
+      ]
+    });
+  }
+
+  // Upgrade legacy SVG placeholder paths -> 0-50 PNG artwork once without clobbering custom URLs
+  const pngMigratedRow = await db.execute({
+    sql: "SELECT config_value FROM economy_config WHERE config_key = 'castle_png_pack_v1_migrated';",
+    args: []
+  });
+  if (pngMigratedRow.rows.length === 0) {
+    for (const lvl of DEFAULT_CASTLE_LEVELS) {
+      await db.execute({
+        sql: `UPDATE castle_level_configs
+              SET castle_image = ?, updated_at = ?
+              WHERE castle_level = ? AND castle_image = ?;`,
+        args: [defaultCastleImagePath(lvl.level), now, lvl.level, `/assets/castles/castle_level_${lvl.level}.svg`]
+      });
+    }
+    // Raise default Level 20 placeholder transition (0 cost at legacy max) to Level 20 -> 21 cost if unedited
+    await db.execute({
+      sql: `UPDATE castle_level_configs
+            SET required_goti = 850000, title = 'Azure Cascade Sanctuary', updated_at = ?
+            WHERE castle_level = 20 AND required_goti = 0;`,
+      args: [now]
+    });
+    await db.execute({
+      sql: `UPDATE economy_config
+            SET config_value = '50', updated_at = ?
+            WHERE config_key = 'max_castle_level' AND config_value = '20';`,
+      args: [now]
+    });
+    await db.execute({
+      sql: `INSERT OR IGNORE INTO economy_config (config_key, config_value, updated_at)
+            VALUES ('castle_png_pack_v1_migrated', '1', ?);`,
+      args: [now]
+    });
+  }
+
+  // 5. Seed Economy Config Defaults (INSERT OR IGNORE preserves admin modifications)
+  const sqlCfg = `
+    INSERT OR IGNORE INTO economy_config (config_key, config_value, updated_at)
+    VALUES (?, ?, ?);
+  `;
+  for (const [k, v] of Object.entries(DEFAULT_ECONOMY_CONFIG)) {
+    await db.execute({ sql: sqlCfg, args: [k, String(v), now] });
+  }
+
+  // 6. Seed Transparent Optional GOTI Bundles (only if empty)
+  const bundleCountRow = await db.execute('SELECT COUNT(*) as c FROM goti_bundles;');
+  if (Number(bundleCountRow.rows[0]?.c || 0) === 0) {
+    const sqlBundle = `
+      INSERT OR IGNORE INTO goti_bundles (id, name, goti_amount, price_display, price_cents, currency, description, active, sort_order, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?);
+    `;
+    for (const b of DEFAULT_GOTI_BUNDLES) {
+      await db.execute({
+        sql: sqlBundle,
+        args: [b.id, b.name, b.gotiAmount, b.priceDisplay, b.priceCents, b.currency, b.description, b.sortOrder, now]
+      });
+    }
+  }
 }
 
 /**
@@ -415,6 +789,11 @@ export async function seedDemo(client = null) {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url;`,
       args: [p.id, p.youtubeChannelId, p.publicPlayerId, p.displayName, p.avatarUrl, now - 86400000, now, now]
+    });
+    await db.execute({
+      sql: `INSERT OR IGNORE INTO water_castles (user_id, castle_level, current_upgrade_contribution, total_goti_spent, created_at, updated_at)
+            VALUES (?, 0, 0, 0, ?, ?);`,
+      args: [p.id, now - 86400000, now]
     });
   }
 }

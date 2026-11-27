@@ -23,7 +23,7 @@ router.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Bot-Timestamp, X-Bot-Nonce, X-Bot-Signature'
+    'Content-Type, Authorization, X-Bot-Timestamp, X-Bot-Nonce, X-Bot-Signature, Idempotency-Key, X-Admin-Secret'
   );
 
   // Security Headers
@@ -179,12 +179,23 @@ export async function app(req, res) {
     }
 
     // 3. Fallback for public web client (SPA routing for /u/* and /)
-    if (pathname === '/' || pathname === '/u' || pathname.startsWith('/u/')) {
+    if (
+      pathname === '/' ||
+      pathname === '/u' ||
+      pathname.startsWith('/u/')
+    ) {
       const indexPath = path.join(publicDir, 'index.html');
       if (fs.existsSync(indexPath)) {
         sendStatic(req, res, indexPath, 'text/html; charset=utf-8', 'no-cache');
         return;
       }
+    }
+
+    // Redirect legacy standalone /water-castle and /admin to home
+    if (pathname === '/admin' || pathname === '/water-castle' || pathname.startsWith('/water-castle/')) {
+      res.writeHead(302, { Location: '/' });
+      res.end();
+      return;
     }
 
     // 4. 404 Handler

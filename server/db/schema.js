@@ -115,6 +115,112 @@ export const SCHEMA_STATEMENTS = [
     revoked_at INTEGER,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (player_id, achievement_id)
+  );`,
+
+  // 9. Water Castle Progression (Personal Player Castles)
+  `CREATE TABLE IF NOT EXISTS water_castles (
+    user_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    castle_level INTEGER NOT NULL DEFAULT 0 CHECK(castle_level >= 0),
+    current_upgrade_contribution INTEGER NOT NULL DEFAULT 0 CHECK(current_upgrade_contribution >= 0),
+    total_goti_spent INTEGER NOT NULL DEFAULT 0 CHECK(total_goti_spent >= 0),
+    upgraded_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );`,
+
+  // 10. Water Castle Level Pricing & Visual Mapping (Admin Configurable)
+  `CREATE TABLE IF NOT EXISTS castle_level_configs (
+    castle_level INTEGER PRIMARY KEY CHECK(castle_level >= 0),
+    required_goti INTEGER NOT NULL CHECK(required_goti >= 0),
+    castle_image TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  );`,
+
+  // 11. Economy & Attendance Configuration (Key-Value Settings)
+  `CREATE TABLE IF NOT EXISTS economy_config (
+    config_key TEXT PRIMARY KEY,
+    config_value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );`,
+
+  // 12. Water Castle Contributions Ledger (Idempotent History)
+  `CREATE TABLE IF NOT EXISTS castle_contributions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    request_hash TEXT NOT NULL,
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    level_before INTEGER NOT NULL,
+    level_after INTEGER NOT NULL,
+    contribution_before INTEGER NOT NULL,
+    contribution_after INTEGER NOT NULL,
+    required_goti INTEGER NOT NULL,
+    upgraded INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'website',
+    created_at INTEGER NOT NULL
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_castle_contrib_player ON castle_contributions(player_id, created_at DESC);`,
+
+  // 13. Auditable GOTI Economy Transaction Ledger
+  `CREATE TABLE IF NOT EXISTS goti_transactions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT UNIQUE,
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    tx_type TEXT NOT NULL,
+    amount_delta INTEGER NOT NULL,
+    balance_before INTEGER,
+    balance_after INTEGER,
+    source TEXT NOT NULL,
+    reference_id TEXT DEFAULT '',
+    detail TEXT DEFAULT '',
+    bot_acked INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_goti_tx_player ON goti_transactions(player_id, created_at DESC);`,
+  `CREATE INDEX IF NOT EXISTS idx_goti_tx_unacked ON goti_transactions(bot_acked, source, player_id);`,
+
+  // 14. Stream Sessions & Attendance Streak Ledger
+  `CREATE TABLE IF NOT EXISTS stream_sessions (
+    session_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK(status IN ('live', 'pending_end', 'completed', 'tracking_failed', 'cancelled')),
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    min_qualifying_watch_minutes INTEGER NOT NULL,
+    total_polls INTEGER NOT NULL DEFAULT 0,
+    qualifying_viewers_count INTEGER NOT NULL DEFAULT 0,
+    reset_viewers_count INTEGER NOT NULL DEFAULT 0,
+    note TEXT DEFAULT '',
+    updated_at INTEGER NOT NULL
+  );`,
+
+  `CREATE TABLE IF NOT EXISTS stream_attendance (
+    session_id TEXT NOT NULL REFERENCES stream_sessions(session_id) ON DELETE CASCADE,
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    watch_seconds INTEGER NOT NULL DEFAULT 0,
+    qualified INTEGER NOT NULL DEFAULT 0,
+    streak_before INTEGER NOT NULL DEFAULT 0,
+    streak_after INTEGER NOT NULL DEFAULT 0,
+    reward_awarded INTEGER NOT NULL DEFAULT 0,
+    processed_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, player_id)
+  );`,
+
+  // 15. Optional Transparent GOTI Purchase Bundles
+  `CREATE TABLE IF NOT EXISTS goti_bundles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    goti_amount INTEGER NOT NULL CHECK(goti_amount > 0),
+    price_display TEXT NOT NULL,
+    price_cents INTEGER NOT NULL CHECK(price_cents >= 0),
+    currency TEXT NOT NULL DEFAULT 'USD',
+    description TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
   );`
 ];
 
@@ -127,22 +233,33 @@ export async function initSchema(client) {
     await client.execute(statement);
   }
 
-  // Idempotent column migrations for player balance support
-  const balanceMigrations = [
+  // Idempotent additive column migrations for players (balances, sync & stream attendance)
+  const playerMigrations = [
     'ALTER TABLE players ADD COLUMN balance INTEGER NOT NULL DEFAULT 0;',
     'ALTER TABLE players ADD COLUMN balance_revision INTEGER NOT NULL DEFAULT 0;',
-    'ALTER TABLE players ADD COLUMN balance_updated_at INTEGER;'
+    'ALTER TABLE players ADD COLUMN balance_updated_at INTEGER;',
+    'ALTER TABLE players ADD COLUMN bot_reported_balance INTEGER NOT NULL DEFAULT 0;',
+    'ALTER TABLE players ADD COLUMN bot_balance_revision INTEGER NOT NULL DEFAULT 0;',
+    'ALTER TABLE players ADD COLUMN attendance_streak INTEGER NOT NULL DEFAULT 0;',
+    'ALTER TABLE players ADD COLUMN longest_attendance_streak INTEGER NOT NULL DEFAULT 0;',
+    "ALTER TABLE players ADD COLUMN last_qualified_stream_id TEXT DEFAULT '';",
+    'ALTER TABLE players ADD COLUMN last_attended_at INTEGER;'
   ];
 
-  for (const migration of balanceMigrations) {
+  for (const migration of playerMigrations) {
     try {
       await client.execute(migration);
     } catch (err) {
-      // Ignore if column already exists
       const msg = err?.message || '';
       if (!/duplicate column|already exists/i.test(msg)) {
-        // If it's another error, keep moving safely
+        // Keep moving safely for idempotency
       }
     }
   }
+
+  // Ensure every existing player automatically has a Level 0 Water Castle row without touching existing data
+  await client.execute(`
+    INSERT OR IGNORE INTO water_castles (user_id, castle_level, current_upgrade_contribution, total_goti_spent, created_at, updated_at)
+    SELECT id, 0, 0, 0, created_at, updated_at FROM players;
+  `);
 }

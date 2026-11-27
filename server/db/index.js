@@ -7,6 +7,7 @@ import { seedCatalog } from './seed.js';
 
 let clientInstance = null;
 let initPromise = null;
+let writeQueue = Promise.resolve();
 
 export { getDbClient as getDb };
 
@@ -46,6 +47,13 @@ export async function ensureDbReady() {
   if (!initPromise) {
     initPromise = (async () => {
       const client = getDbClient();
+      if (!config.tursoDatabaseUrl) {
+        try {
+          await client.execute('PRAGMA journal_mode = WAL;');
+          await client.execute('PRAGMA busy_timeout = 5000;');
+          await client.execute('PRAGMA foreign_keys = ON;');
+        } catch (_) {}
+      }
       await initSchema(client);
       await seedCatalog(client);
       return client;
@@ -81,21 +89,56 @@ export async function execute(sql, args = []) {
 }
 
 /**
- * Helper: Execute within an explicit database transaction
+ * Helper: Execute within a serialized, atomic database transaction.
+ * Prevents concurrent in-process race conditions and retries transient SQLITE_BUSY locks.
  */
 export async function withTransaction(callback) {
-  const client = getDbClient();
-  const txn = await client.transaction('write');
-  try {
-    const result = await callback(txn);
-    await txn.commit();
-    return result;
-  } catch (err) {
-    await txn.rollback();
-    throw err;
-  } finally {
-    txn.close();
-  }
+  const run = async () => {
+    const client = getDbClient();
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let txn = null;
+      try {
+        txn = await client.transaction('write');
+        const result = await callback(txn);
+        await txn.commit();
+        return result;
+      } catch (err) {
+        if (txn) {
+          try { await txn.rollback(); } catch (_) {}
+        }
+        const msg = String(err?.message || err || '');
+        const isBusy = /SQLITE_BUSY|database is locked|locked/i.test(msg);
+        if (isBusy && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 25 * attempt));
+          continue;
+        }
+        throw err;
+      } finally {
+        if (txn) {
+          try { txn.close(); } catch (_) {}
+        }
+      }
+    }
+  };
+
+  const task = writeQueue.then(run, run);
+  writeQueue = task.catch(() => {});
+  return task;
+}
+
+export async function txnQueryOne(txn, sql, args = []) {
+  const res = await txn.execute({ sql, args });
+  return res.rows[0] || null;
+}
+
+export async function txnQueryAll(txn, sql, args = []) {
+  const res = await txn.execute({ sql, args });
+  return res.rows;
+}
+
+export async function txnExecute(txn, sql, args = []) {
+  return txn.execute({ sql, args });
 }
 
 /**

@@ -82,9 +82,9 @@ async function runMigration() {
       },
       {
         name: 'players',
-        conflictSql: `INSERT INTO players (id, youtube_channel_id, public_player_id, display_name, avatar_url, created_at, updated_at, last_seen_at)
-                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                      ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, updated_at = excluded.updated_at, last_seen_at = excluded.last_seen_at;`
+        conflictSql: `INSERT INTO players (id, youtube_channel_id, public_player_id, display_name, avatar_url, balance, balance_revision, balance_updated_at, created_at, updated_at, last_seen_at, bot_reported_balance, bot_balance_revision, attendance_streak, longest_attendance_streak, last_qualified_stream_id, last_attended_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, avatar_url = excluded.avatar_url, balance = excluded.balance, balance_revision = excluded.balance_revision, balance_updated_at = excluded.balance_updated_at, updated_at = excluded.updated_at, last_seen_at = excluded.last_seen_at, bot_reported_balance = excluded.bot_reported_balance, bot_balance_revision = excluded.bot_balance_revision, attendance_streak = excluded.attendance_streak, longest_attendance_streak = excluded.longest_attendance_streak, last_qualified_stream_id = excluded.last_qualified_stream_id, last_attended_at = excluded.last_attended_at;`
       },
       {
         name: 'player_inventory',
@@ -109,6 +109,54 @@ async function runMigration() {
         conflictSql: `INSERT INTO player_achievements (player_id, achievement_id, status, unlocked_at, revoked_at, updated_at)
                       VALUES (?, ?, ?, ?, ?, ?)
                       ON CONFLICT(player_id, achievement_id) DO UPDATE SET status = excluded.status, revoked_at = excluded.revoked_at, updated_at = excluded.updated_at;`
+      },
+      {
+        name: 'water_castles',
+        conflictSql: `INSERT INTO water_castles (user_id, castle_level, current_upgrade_contribution, total_goti_spent, upgraded_at, created_at, updated_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(user_id) DO UPDATE SET castle_level = excluded.castle_level, current_upgrade_contribution = excluded.current_upgrade_contribution, total_goti_spent = excluded.total_goti_spent, upgraded_at = excluded.upgraded_at, updated_at = excluded.updated_at;`
+      },
+      {
+        name: 'castle_level_configs',
+        conflictSql: `INSERT INTO castle_level_configs (castle_level, required_goti, castle_image, title, description, updated_at)
+                      VALUES (?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(castle_level) DO UPDATE SET required_goti = excluded.required_goti, castle_image = excluded.castle_image, title = excluded.title, description = excluded.description, updated_at = excluded.updated_at;`
+      },
+      {
+        name: 'economy_config',
+        conflictSql: `INSERT INTO economy_config (config_key, config_value, updated_at)
+                      VALUES (?, ?, ?)
+                      ON CONFLICT(config_key) DO UPDATE SET config_value = excluded.config_value, updated_at = excluded.updated_at;`
+      },
+      {
+        name: 'castle_contributions',
+        conflictSql: `INSERT INTO castle_contributions (id, idempotency_key, request_hash, player_id, amount, level_before, level_after, contribution_before, contribution_after, required_goti, upgraded, source, created_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(id) DO NOTHING;`
+      },
+      {
+        name: 'goti_transactions',
+        conflictSql: `INSERT INTO goti_transactions (id, idempotency_key, player_id, tx_type, amount_delta, balance_before, balance_after, source, reference_id, detail, bot_acked, created_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(id) DO NOTHING;`
+      },
+      {
+        name: 'stream_sessions',
+        conflictSql: `INSERT INTO stream_sessions (session_id, status, started_at, ended_at, min_qualifying_watch_minutes, total_polls, qualifying_viewers_count, reset_viewers_count, note, updated_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(session_id) DO UPDATE SET status = excluded.status, ended_at = excluded.ended_at, total_polls = excluded.total_polls, qualifying_viewers_count = excluded.qualifying_viewers_count, reset_viewers_count = excluded.reset_viewers_count, note = excluded.note, updated_at = excluded.updated_at;`
+      },
+      {
+        name: 'stream_attendance',
+        conflictSql: `INSERT INTO stream_attendance (session_id, player_id, watch_seconds, qualified, streak_before, streak_after, reward_awarded, processed_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(session_id, player_id) DO NOTHING;`
+      },
+      {
+        name: 'goti_bundles',
+        conflictSql: `INSERT INTO goti_bundles (id, name, goti_amount, price_display, price_cents, currency, description, active, sort_order, updated_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      ON CONFLICT(id) DO UPDATE SET name = excluded.name, goti_amount = excluded.goti_amount, price_display = excluded.price_display, price_cents = excluded.price_cents, currency = excluded.currency, description = excluded.description, active = excluded.active, sort_order = excluded.sort_order, updated_at = excluded.updated_at;`
       }
     ];
 

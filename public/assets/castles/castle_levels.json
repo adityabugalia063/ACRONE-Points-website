@@ -1,0 +1,415 @@
+{
+  "name": "GOTI Water Castle",
+  "levels": [
+    {
+      "level": 0,
+      "file": "images/water_castle_level_00.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 0
+    },
+    {
+      "level": 1,
+      "file": "images/water_castle_level_01.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 1
+    },
+    {
+      "level": 2,
+      "file": "images/water_castle_level_02.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 2
+    },
+    {
+      "level": 3,
+      "file": "images/water_castle_level_03.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 3
+    },
+    {
+      "level": 4,
+      "file": "images/water_castle_level_04.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 4
+    },
+    {
+      "level": 5,
+      "file": "images/water_castle_level_05.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 5
+    },
+    {
+      "level": 6,
+      "file": "images/water_castle_level_06.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 6
+    },
+    {
+      "level": 7,
+      "file": "images/water_castle_level_07.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 7
+    },
+    {
+      "level": 8,
+      "file": "images/water_castle_level_08.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 8
+    },
+    {
+      "level": 9,
+      "file": "images/water_castle_level_09.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 0,
+      "source_column": 9
+    },
+    {
+      "level": 10,
+      "file": "images/water_castle_level_10.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 0
+    },
+    {
+      "level": 11,
+      "file": "images/water_castle_level_11.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 1
+    },
+    {
+      "level": 12,
+      "file": "images/water_castle_level_12.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 2
+    },
+    {
+      "level": 13,
+      "file": "images/water_castle_level_13.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 3
+    },
+    {
+      "level": 14,
+      "file": "images/water_castle_level_14.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 4
+    },
+    {
+      "level": 15,
+      "file": "images/water_castle_level_15.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 5
+    },
+    {
+      "level": 16,
+      "file": "images/water_castle_level_16.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 6
+    },
+    {
+      "level": 17,
+      "file": "images/water_castle_level_17.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 7
+    },
+    {
+      "level": 18,
+      "file": "images/water_castle_level_18.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 8
+    },
+    {
+      "level": 19,
+      "file": "images/water_castle_level_19.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 1,
+      "source_column": 9
+    },
+    {
+      "level": 20,
+      "file": "images/water_castle_level_20.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 0
+    },
+    {
+      "level": 21,
+      "file": "images/water_castle_level_21.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 1
+    },
+    {
+      "level": 22,
+      "file": "images/water_castle_level_22.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 2
+    },
+    {
+      "level": 23,
+      "file": "images/water_castle_level_23.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 3
+    },
+    {
+      "level": 24,
+      "file": "images/water_castle_level_24.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 4
+    },
+    {
+      "level": 25,
+      "file": "images/water_castle_level_25.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 5
+    },
+    {
+      "level": 26,
+      "file": "images/water_castle_level_26.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 6
+    },
+    {
+      "level": 27,
+      "file": "images/water_castle_level_27.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 7
+    },
+    {
+      "level": 28,
+      "file": "images/water_castle_level_28.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 8
+    },
+    {
+      "level": 29,
+      "file": "images/water_castle_level_29.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 2,
+      "source_column": 9
+    },
+    {
+      "level": 30,
+      "file": "images/water_castle_level_30.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 0
+    },
+    {
+      "level": 31,
+      "file": "images/water_castle_level_31.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 1
+    },
+    {
+      "level": 32,
+      "file": "images/water_castle_level_32.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 2
+    },
+    {
+      "level": 33,
+      "file": "images/water_castle_level_33.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 3
+    },
+    {
+      "level": 34,
+      "file": "images/water_castle_level_34.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 4
+    },
+    {
+      "level": 35,
+      "file": "images/water_castle_level_35.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 5
+    },
+    {
+      "level": 36,
+      "file": "images/water_castle_level_36.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 6
+    },
+    {
+      "level": 37,
+      "file": "images/water_castle_level_37.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 7
+    },
+    {
+      "level": 38,
+      "file": "images/water_castle_level_38.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 8
+    },
+    {
+      "level": 39,
+      "file": "images/water_castle_level_39.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 3,
+      "source_column": 9
+    },
+    {
+      "level": 40,
+      "file": "images/water_castle_level_40.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 0
+    },
+    {
+      "level": 41,
+      "file": "images/water_castle_level_41.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 1
+    },
+    {
+      "level": 42,
+      "file": "images/water_castle_level_42.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 2
+    },
+    {
+      "level": 43,
+      "file": "images/water_castle_level_43.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 3
+    },
+    {
+      "level": 44,
+      "file": "images/water_castle_level_44.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 4
+    },
+    {
+      "level": 45,
+      "file": "images/water_castle_level_45.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 5
+    },
+    {
+      "level": 46,
+      "file": "images/water_castle_level_46.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 6
+    },
+    {
+      "level": 47,
+      "file": "images/water_castle_level_47.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 7
+    },
+    {
+      "level": 48,
+      "file": "images/water_castle_level_48.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 8
+    },
+    {
+      "level": 49,
+      "file": "images/water_castle_level_49.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 9
+    },
+    {
+      "level": 50,
+      "file": "images/water_castle_level_50.png",
+      "width": 960,
+      "height": 1280,
+      "source_row": 4,
+      "source_column": 10
+    }
+  ],
+  "lookup_example": "castle_levels.json levels[level].file",
+  "enhanced": "Real-ESRGAN-x4plus + Lanczos supersampled (960x1280) + clarity polish"
+}

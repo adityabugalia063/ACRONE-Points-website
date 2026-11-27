@@ -12,6 +12,18 @@
     {
       "source": "/u/(.*)",
       "destination": "/index.html"
+    },
+    {
+      "source": "/water-castle",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/water-castle/(.*)",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
     }
   ],
   "headers": [

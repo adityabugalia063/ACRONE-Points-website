@@ -7,12 +7,20 @@
 const state = {
   currentRoute: window.location.pathname,
   publicPlayerId: null,
-  activeTab: 'overview', // 'overview', 'fish', 'mining', 'chest', 'achievements'
+  activeTab: 'overview', // 'overview', 'water-castle', 'fish', 'mining', 'chest', 'achievements'
   player: null,
   stats: null,
+  waterCastle: null,
+  economyInfo: null,
+  transactions: [],
   recentActivity: [],
   collection: null,
   achievements: null,
+  pendingContributionKey: null,
+  contributing: false,
+  castleUpgradedFlash: false,
+  adminSecret: '',
+  adminConfig: null,
   filters: {
     search: '',
     rarity: 'all',
@@ -99,27 +107,44 @@ function navigate(urlPath, pushState = true) {
     window.history.pushState({}, '', urlPath);
   }
 
-  // Parse Route
   // 1. Root: / or /u or /u/
   if (urlPath === '/' || urlPath === '' || urlPath === '/u' || urlPath === '/u/') {
     state.publicPlayerId = null;
     state.player = null;
     state.stats = null;
+    state.waterCastle = null;
     state.collection = null;
     closeSse();
     renderHomePage();
     return;
   }
 
-  // 2. Profile: /u/:publicPlayerId or /u/:publicPlayerId/:tab
+  // 2. Legacy /water-castle and /admin routes -> redirect to home (or player's water-castle)
+  if (urlPath === '/admin' || urlPath === '/water-castle' || urlPath === '/water-castle/') {
+    navigate('/', true);
+    return;
+  }
+  if (urlPath.startsWith('/water-castle/')) {
+    const wcMatch = urlPath.match(/^\/water-castle\/([^/]+)/);
+    if (wcMatch) {
+      navigate(`/u/${encodeURIComponent(decodeURIComponent(wcMatch[1]))}/water-castle`, true);
+      return;
+    }
+    navigate('/', true);
+    return;
+  }
+
+  // 3. Profile: /u/:publicPlayerId or /u/:publicPlayerId/:tab
   const match = urlPath.match(/^\/u\/([^/]+)(?:\/([^/]+))?/);
   if (match) {
     const newPlayerId = decodeURIComponent(match[1]);
-    const newTab = match[2] || 'overview';
+    const newTab = (match[2] || 'overview').toLowerCase();
 
     const playerChanged = state.publicPlayerId !== newPlayerId;
     state.publicPlayerId = newPlayerId;
-    state.activeTab = ['fish', 'mining', 'chest', 'achievements'].includes(newTab) ? newTab : 'overview';
+    state.activeTab = ['water-castle', 'fish', 'mining', 'chest', 'achievements'].includes(newTab)
+      ? newTab
+      : 'overview';
 
     if (playerChanged || !state.player) {
       loadPlayerProfile(newPlayerId);
@@ -201,14 +226,53 @@ function setupSse(publicPlayerId) {
       const data = JSON.parse(e.data);
       if (data && typeof data.balance === 'number') {
         if (state.player) state.player.balance = data.balance;
+        if (state.waterCastle) state.waterCastle.balance = data.balance;
         const heroEl = document.getElementById('profile-hero-balance') || document.getElementById('hero-balance-val');
-        if (heroEl) heroEl.textContent = data.balance.toLocaleString();
+        if (heroEl) heroEl.textContent = data.balance.toLocaleString() + ' GOTI';
         const statEl = document.getElementById('stats-balance-val');
         if (statEl) statEl.textContent = data.balance.toLocaleString();
+        const wcBalEl = document.getElementById('wc-player-balance');
+        if (wcBalEl) wcBalEl.textContent = data.balance.toLocaleString() + ' GOTI';
       }
     } catch (err) {
       console.error('SSE Error parsing balance_updated:', err);
     }
+  });
+
+  state.eventSource.addEventListener('castle_updated', (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (data) {
+        state.waterCastle = data;
+        if (state.player && typeof data.balance === 'number') {
+          state.player.balance = data.balance;
+        }
+        if (data.upgraded) {
+          state.castleUpgradedFlash = true;
+          showToast('🏰 Water Castle Upgraded!', `Reached Level ${data.castleLevel}: ${data.title || ''}`, '#38BDF8');
+        }
+        updateStatsDom();
+        if (state.activeTab === 'water-castle') {
+          renderWaterCastleSection(data);
+        }
+      }
+    } catch (err) {
+      console.error('SSE Error parsing castle_updated:', err);
+    }
+  });
+
+  state.eventSource.addEventListener('attendance_updated', (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (data && state.player) {
+        state.player.attendanceStreak = Number(data.attendanceStreak || 0);
+        state.player.longestAttendanceStreak = Number(data.longestAttendanceStreak || 0);
+        updateStreakDom();
+        if (state.activeTab === 'water-castle' && state.waterCastle) {
+          renderWaterCastleSection(state.waterCastle);
+        }
+      }
+    } catch (_) {}
   });
 
   state.eventSource.addEventListener('achievement_unlocked', (e) => {
@@ -395,6 +459,7 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
   if (cached && cached.player) {
     state.player = cached.player;
     state.stats = cached.stats;
+    state.waterCastle = cached.waterCastle || null;
     state.recentActivity = cached.recentActivity || [];
     renderProfileShell();
     loadCurrentTab();
@@ -411,6 +476,7 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
           }
           state.player = fresh.player;
           state.stats = fresh.stats;
+          state.waterCastle = fresh.waterCastle || state.waterCastle;
           state.recentActivity = fresh.recentActivity || [];
           updateStatsDom();
         }
@@ -486,6 +552,7 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     }
     state.player = data.player;
     state.stats = data.stats;
+    state.waterCastle = data.waterCastle || null;
     state.recentActivity = data.recentActivity || [];
 
     renderProfileShell();
@@ -504,6 +571,8 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
 function loadCurrentTab() {
   if (state.activeTab === 'overview') {
     renderOverviewTab();
+  } else if (state.activeTab === 'water-castle') {
+    loadWaterCastleSection(state.publicPlayerId);
   } else if (state.activeTab === 'achievements') {
     loadAchievements(state.publicPlayerId);
   } else {
@@ -628,34 +697,36 @@ function renderHomePage() {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">COLLECTION</span></div>
+          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
         </a>
       </div>
     </header>
 
     <main class="container page-main">
-      <div class="home-hero">
-        <h1>EVERY CATCH. EVERY GEM.<br><span style="color: var(--accent-crimson);">PUBLIC SHOWCASE.</span></h1>
-        <p>The companion collection viewer for Goti. Play Fishing, Mining, and Mystery Chests during YouTube livestreams and explore your inventory anytime.</p>
-        
-        <form id="home-search-form" class="home-search-bar" onsubmit="event.preventDefault(); window.submitHomeSearch && window.submitHomeSearch();">
-          <input type="text" id="home-search-input" class="home-search-input" placeholder="Enter your YouTube username or Collection ID (usr_...)..." autocomplete="off" />
-          <button type="submit" id="home-search-btn" class="home-search-btn" onclick="event.preventDefault(); window.submitHomeSearch && window.submitHomeSearch();">EXPLORE</button>
-        </form>
-      </div>
-
-      <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 32px; margin: 24px 0 32px;">
-        <h3 style="font-size: 1.35rem; margin-bottom: 12px; color: var(--text-main);">How Collection Works</h3>
-        <p style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.6; margin-bottom: 20px;">
-          Viewers participate in chat mini-games during the stream. Type <code>!fish</code>, <code>!mine</code>, or <code>!chest</code> to discover collectibles.
-          To get your personal public collection link in YouTube chat, simply type:
-        </p>
-        <div style="background: var(--bg-deep); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px 18px; font-family: monospace; color: var(--accent-crimson); font-size: 1.1rem; display: inline-block;">
-          !collection
+      <div id="home-view">
+        <div class="home-hero">
+          <h1>EVERY CATCH. EVERY DISCOVERY.<br><span style="color: var(--accent-crimson);">ONE PUBLIC COLLECTION.</span></h1>
+          <p>The read-only companion hub for Goti. Play Fishing, Mining, and Mystery Chests during YouTube livestreams, and inspect public inventories here.</p>
+          
+          <form id="home-search-form" class="home-search-bar" onsubmit="event.preventDefault(); window.submitHomeSearch && window.submitHomeSearch();">
+            <input type="text" id="home-search-input" class="home-search-input" placeholder="Enter your YouTube username or Player ID (usr_...)..." autocomplete="off" />
+            <button type="submit" id="home-search-btn" class="home-search-btn" onclick="event.preventDefault(); window.submitHomeSearch && window.submitHomeSearch();">EXPLORE</button>
+          </form>
         </div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 14px;">
-          Note: This website is completely read-only and requires zero sign-up. Item sales are executed safely through chat commands handled by Goti.
-        </p>
+
+        <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 32px; margin: 24px 0 32px;">
+          <h3 style="font-size: 1.35rem; margin-bottom: 12px; color: var(--text-main);">How Collection Works</h3>
+          <p style="color: var(--text-secondary); font-size: 0.95rem; line-height: 1.6; margin-bottom: 20px;">
+            Viewers participate in chat mini-games during the stream. Type <code>!fish</code>, <code>!mine</code>, or <code>!chest</code> to discover collectibles.
+            To get your personal public collection link in YouTube chat, simply type:
+          </p>
+          <div style="background: var(--bg-deep); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px 18px; font-family: monospace; color: var(--accent-crimson); font-size: 1.1rem; display: inline-block;">
+            !collection
+          </div>
+          <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 14px;">
+            Note: This website is completely read-only and requires zero sign-up. Item sales are executed safely through chat commands handled by Goti.
+          </p>
+        </div>
       </div>
     </main>
 
@@ -697,8 +768,12 @@ function renderProfileShell() {
     const roleText = document.getElementById('profile-role-text');
     if (roleText) roleText.textContent = player.titleBadge || 'Collector';
 
+    updateStreakDom();
+
     const bal = document.getElementById('profile-hero-balance') || document.getElementById('hero-balance-val');
-    if (bal) bal.textContent = Number(player.balance || 0).toLocaleString();
+    if (bal) bal.textContent = Number(player.balance || 0).toLocaleString() + ' GOTI';
+
+    const castleLevel = state.waterCastle ? Number(state.waterCastle.castleLevel || 0) : 0;
 
     const tabsNav = document.getElementById('category-tabs');
     if (tabsNav && stats?.categories) {
@@ -707,6 +782,10 @@ function renderProfileShell() {
         <button class="tab-btn" data-tab="overview" onclick="switchTab('overview')">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
           Overview
+        </button>
+        <button class="tab-btn" data-tab="water-castle" onclick="switchTab('water-castle')">
+          🏰 WATER CASTLE
+          <span class="tab-count" id="castle-tab-badge">Lv.${castleLevel}</span>
         </button>
         <button class="tab-btn" data-tab="fish" onclick="switchTab('fish')">
           🐟 Fish Collection
@@ -728,6 +807,7 @@ function renderProfileShell() {
   } else {
     // Full rebuild fallback if navigating from an error page
     const appEl = document.getElementById('app');
+    const castleLevel = state.waterCastle ? Number(state.waterCastle.castleLevel || 0) : 0;
     appEl.innerHTML = `
       <header class="site-header">
         <div class="container header-inner">
@@ -735,7 +815,7 @@ function renderProfileShell() {
             <div class="brand-icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             </div>
-            <div><span class="brand-text-accent">COLLECTION</span></div>
+            <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
           </a>
           <div class="header-status-badge" id="sse-indicator">
             <span class="pulse-dot"></span> Live Sync Active
@@ -749,16 +829,21 @@ function renderProfileShell() {
               <div class="profile-avatar-wrap" id="profile-avatar-container">${avatarMarkup}</div>
               <div class="profile-meta">
                 <h1 id="profile-hero-title">${escapeHtml(player.displayName)}</h1>
-                <div class="profile-role-badge">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-                  <span id="profile-role-text">${player.titleBadge || 'Collector'}</span>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;">
+                  <div class="profile-role-badge" style="margin-top:0;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                    <span id="profile-role-text">${player.titleBadge || 'Collector'}</span>
+                  </div>
+                  <div class="profile-streak-badge" id="profile-streak-badge">
+                    🔥 <span id="profile-hero-streak">${Number(player.attendanceStreak || 0)}</span> Stream Streak
+                  </div>
                 </div>
               </div>
             </div>
             <div class="profile-actions">
               <div class="profile-balance-widget">
-                <span class="balance-badge-label">BALANCE</span>
-                <span class="balance-badge-val" id="profile-hero-balance">${Number(player.balance || 0).toLocaleString()}</span>
+                <span class="balance-badge-label">GOTI BALANCE</span>
+                <span class="balance-badge-val" id="profile-hero-balance">${Number(player.balance || 0).toLocaleString()} GOTI</span>
               </div>
               <button class="btn-action" onclick="copyProfileLink()">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
@@ -771,6 +856,10 @@ function renderProfileShell() {
             <button class="tab-btn" data-tab="overview" onclick="switchTab('overview')">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
               Overview
+            </button>
+            <button class="tab-btn" data-tab="water-castle" onclick="switchTab('water-castle')">
+              🏰 WATER CASTLE
+              <span class="tab-count" id="castle-tab-badge">Lv.${castleLevel}</span>
             </button>
             <button class="tab-btn" data-tab="fish" onclick="switchTab('fish')">
               🐟 Fish Collection
@@ -801,38 +890,54 @@ function renderProfileShell() {
   updateSseIndicator();
 }
 
+function updateStreakDom() {
+  const badge = document.getElementById('profile-streak-badge');
+  const val = document.getElementById('profile-hero-streak');
+  const streak = Number(state.player?.attendanceStreak || 0);
+  if (val) val.textContent = streak;
+  if (badge) badge.style.display = 'inline-flex';
+}
+
 function updateStatsDom() {
   const container = document.getElementById('stats-grid-container');
   if (!container || !state.stats) return;
 
-  const { totalQuantity, uniqueItemTypes, overallCompletionPercentage, categories } = state.stats;
+  const { totalQuantity, uniqueItemTypes, categories } = state.stats;
+  const wc = state.waterCastle;
+  const wcLevel = wc ? Number(wc.castleLevel || 0) : 0;
+  const wcPct = wc ? Number(wc.progressPercentage || 0) : 0;
+  const wcSub = wc
+    ? (wc.isMaxLevel ? 'Max Level Reached' : `${wc.currentUpgradeContribution.toLocaleString()} / ${wc.requiredGoti.toLocaleString()} GOTI`)
+    : 'View Castle';
+  const streak = Number(state.player?.attendanceStreak || 0);
+  const longestStreak = Number(state.player?.longestAttendanceStreak || 0);
 
   container.innerHTML = `
-    <!-- Public Player Balance -->
+    <!-- Public GOTI Balance -->
     <div class="stat-card balance-stat-card">
       <div class="stat-header">
-        <span class="stat-label">BALANCE</span>
+        <span class="stat-label">GOTI BALANCE</span>
         <span class="stat-icon">🪙</span>
       </div>
       <div class="stat-value" id="stats-balance-val">${Number(state.player?.balance || 0).toLocaleString()}</div>
       <div class="stat-subtext">
-        <span>Verified Public Balance</span>
+        <span>🔥 Streak: ${streak} (Best: ${longestStreak})</span>
       </div>
     </div>
 
-    <!-- Total Unique Item Types -->
-    <div class="stat-card">
+    <!-- Water Castle Card -->
+    <div class="stat-card castle-stat-card" style="cursor: pointer;" onclick="switchTab('water-castle')">
       <div class="stat-header">
-        <span class="stat-label">Unique Discoveries</span>
-        <span class="stat-icon">✨</span>
+        <span class="stat-label">WATER CASTLE</span>
+        <span class="stat-icon">🏰</span>
       </div>
-      <div class="stat-value">${uniqueItemTypes}</div>
+      <div class="stat-value">Level ${wcLevel}</div>
       <div class="stat-progress-bar">
-        <div class="stat-progress-fill crimson" style="width: ${Math.min(100, (uniqueItemTypes / (categories.fish.total + categories.mining.total + categories.chest.total)) * 100)}%;"></div>
+        <div class="stat-progress-fill aqua" style="width: ${wcPct}%;"></div>
       </div>
       <div class="stat-subtext">
-        <span>Distinct types owned</span>
-        <span>Total Qty: ${totalQuantity}</span>
+        <span>${wcSub}</span>
+        <span style="color: #38BDF8;">Upgrade &rarr;</span>
       </div>
     </div>
 
@@ -867,25 +972,11 @@ function updateStatsDom() {
         <span style="color: #34D399;">View Mining &rarr;</span>
       </div>
     </div>
-
-    <!-- Mystery Chests -->
-    <div class="stat-card" style="cursor: pointer;" onclick="switchTab('chest')">
-      <div class="stat-header">
-        <span class="stat-label">Chest Curiosities</span>
-        <span class="stat-icon">🗝️</span>
-      </div>
-      <div class="stat-value">${categories.chest.discovered} <span style="font-size: 1rem; color: var(--text-muted); font-weight: normal;">/ ${categories.chest.total}</span></div>
-      <div class="stat-progress-bar">
-        <div class="stat-progress-fill amber" style="width: ${categories.chest.completionPercentage}%;"></div>
-      </div>
-      <div class="stat-subtext">
-        <span>${categories.chest.completionPercentage}% complete</span>
-        <span style="color: #FBBF24;">View Chests &rarr;</span>
-      </div>
-    </div>
   `;
 
   // Update tab counters
+  const castleBadge = document.getElementById('castle-tab-badge');
+  if (castleBadge) castleBadge.textContent = `Lv.${wcLevel}`;
   const fishCount = document.getElementById('fish-tab-count');
   if (fishCount) fishCount.textContent = `${categories.fish.discovered}/${categories.fish.total}`;
   const miningCount = document.getElementById('mining-tab-count');
@@ -1033,6 +1124,34 @@ function renderCollectionItems(collectionData, searchQuery = '') {
   if (existingGrid && document.getElementById('item-search-input')) {
     existingGrid.innerHTML = itemsGridMarkup;
     if (countDisplay) countDisplay.textContent = displayItems.length;
+
+    // Synchronize active rarity pill buttons
+    const pills = document.querySelectorAll('#rarity-filter-group .filter-pill');
+    pills.forEach((p) => {
+      const pRarity = p.getAttribute('data-rarity') || p.textContent.toLowerCase().trim();
+      if (pRarity === state.filters.rarity) {
+        p.classList.add('active');
+      } else {
+        p.classList.remove('active');
+      }
+    });
+
+    // Synchronize completion percentage
+    const compEl = document.getElementById('category-completion-display');
+    if (compEl && summary) {
+      compEl.textContent = `${summary.completionPercentage}% Complete`;
+    }
+
+    // Synchronize dropdown selectors
+    const statusSelect = document.getElementById('filter-status-select');
+    if (statusSelect && statusSelect.value !== state.filters.status) {
+      statusSelect.value = state.filters.status;
+    }
+    const sortSelect = document.getElementById('filter-sort-select');
+    if (sortSelect && sortSelect.value !== state.filters.sort) {
+      sortSelect.value = state.filters.sort;
+    }
+
     return;
   }
 
@@ -1045,25 +1164,25 @@ function renderCollectionItems(collectionData, searchQuery = '') {
       </div>
 
       <!-- Rarity Filters -->
-      <div class="filter-group">
-        <button class="filter-pill ${state.filters.rarity === 'all' ? 'active' : ''}" onclick="setRarityFilter('all')">All</button>
-        <button class="filter-pill ${state.filters.rarity === 'common' ? 'active' : ''}" onclick="setRarityFilter('common')">Common</button>
-        <button class="filter-pill ${state.filters.rarity === 'uncommon' ? 'active' : ''}" onclick="setRarityFilter('uncommon')">Uncommon</button>
-        <button class="filter-pill ${state.filters.rarity === 'rare' ? 'active' : ''}" onclick="setRarityFilter('rare')">Rare</button>
-        <button class="filter-pill ${state.filters.rarity === 'epic' ? 'active' : ''}" onclick="setRarityFilter('epic')">Epic</button>
-        <button class="filter-pill ${state.filters.rarity === 'legendary' ? 'active' : ''}" onclick="setRarityFilter('legendary')">Legendary</button>
-        <button class="filter-pill ${state.filters.rarity === 'mythic' ? 'active' : ''}" onclick="setRarityFilter('mythic')">Mythic</button>
+      <div class="filter-group" id="rarity-filter-group">
+        <button type="button" class="filter-pill ${state.filters.rarity === 'all' ? 'active' : ''}" data-rarity="all" onclick="setRarityFilter('all')">All</button>
+        <button type="button" class="filter-pill ${state.filters.rarity === 'common' ? 'active' : ''}" data-rarity="common" onclick="setRarityFilter('common')">Common</button>
+        <button type="button" class="filter-pill ${state.filters.rarity === 'uncommon' ? 'active' : ''}" data-rarity="uncommon" onclick="setRarityFilter('uncommon')">Uncommon</button>
+        <button type="button" class="filter-pill ${state.filters.rarity === 'rare' ? 'active' : ''}" data-rarity="rare" onclick="setRarityFilter('rare')">Rare</button>
+        <button type="button" class="filter-pill ${state.filters.rarity === 'epic' ? 'active' : ''}" data-rarity="epic" onclick="setRarityFilter('epic')">Epic</button>
+        <button type="button" class="filter-pill ${state.filters.rarity === 'legendary' ? 'active' : ''}" data-rarity="legendary" onclick="setRarityFilter('legendary')">Legendary</button>
+        <button type="button" class="filter-pill ${state.filters.rarity === 'mythic' ? 'active' : ''}" data-rarity="mythic" onclick="setRarityFilter('mythic')">Mythic</button>
       </div>
 
       <!-- Discovery & Sorting -->
       <div style="display: flex; gap: 8px;">
-        <select class="sort-select" onchange="setStatusFilter(this.value)">
+        <select class="sort-select" id="filter-status-select" onchange="setStatusFilter(this.value)">
           <option value="all" ${state.filters.status === 'all' ? 'selected' : ''}>All Discovery</option>
           <option value="discovered" ${state.filters.status === 'discovered' ? 'selected' : ''}>Discovered Only</option>
           <option value="undiscovered" ${state.filters.status === 'undiscovered' ? 'selected' : ''}>Undiscovered Only</option>
         </select>
 
-        <select class="sort-select" onchange="setSortOrder(this.value)">
+        <select class="sort-select" id="filter-sort-select" onchange="setSortOrder(this.value)">
           <option value="rarity" ${state.filters.sort === 'rarity' ? 'selected' : ''}>Sort by Rarity</option>
           <option value="quantity" ${state.filters.sort === 'quantity' ? 'selected' : ''}>Sort by Quantity</option>
           <option value="name" ${state.filters.sort === 'name' ? 'selected' : ''}>Sort by Name</option>
@@ -1076,7 +1195,7 @@ function renderCollectionItems(collectionData, searchQuery = '') {
       <span style="font-size: 0.9rem; color: var(--text-secondary);">
         Showing <strong style="color: var(--text-main);" id="items-count-display">${displayItems.length}</strong> items (${summary.discovered} discovered / ${summary.total} total in catalogue)
       </span>
-      <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent-crimson);">${summary.completionPercentage}% Complete</span>
+      <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent-crimson);" id="category-completion-display">${summary.completionPercentage}% Complete</span>
     </div>
 
     <!-- Cards Grid -->
@@ -1094,18 +1213,35 @@ window.handleSearchInput = function(val) {
 };
 
 window.setRarityFilter = function(rarity) {
-  state.filters.rarity = rarity;
-  loadCollectionCategory(state.publicPlayerId, state.activeTab);
+  // If user clicks the currently active filter, toggle back to 'all'
+  if (state.filters.rarity === rarity && rarity !== 'all') {
+    state.filters.rarity = 'all';
+  } else {
+    state.filters.rarity = rarity;
+  }
+
+  // Instant 0ms visual toggle on buttons
+  const pills = document.querySelectorAll('#rarity-filter-group .filter-pill');
+  pills.forEach((p) => {
+    const pRarity = p.getAttribute('data-rarity') || p.textContent.toLowerCase().trim();
+    if (pRarity === state.filters.rarity) {
+      p.classList.add('active');
+    } else {
+      p.classList.remove('active');
+    }
+  });
+
+  loadCollectionCategory(state.publicPlayerId, state.activeTab, false);
 };
 
 window.setStatusFilter = function(status) {
   state.filters.status = status;
-  loadCollectionCategory(state.publicPlayerId, state.activeTab);
+  loadCollectionCategory(state.publicPlayerId, state.activeTab, false);
 };
 
 window.setSortOrder = function(sort) {
   state.filters.sort = sort;
-  loadCollectionCategory(state.publicPlayerId, state.activeTab);
+  loadCollectionCategory(state.publicPlayerId, state.activeTab, false);
 };
 
 /* ==========================================================================
@@ -1156,6 +1292,237 @@ function renderAchievementsTab(data) {
     <div class="achievements-grid">
       ${cardsMarkup}
     </div>
+  `;
+}
+
+/* ==========================================================================
+   RENDERERS — WATER CASTLE SECTION & ECONOMY
+   ========================================================================== */
+
+async function loadWaterCastleSection(publicPlayerId, showLoading = true) {
+  const tabContent = document.getElementById('tab-content');
+  if (!tabContent || !publicPlayerId) return;
+
+  if (state.waterCastle && !showLoading) {
+    renderWaterCastleSection(state.waterCastle);
+  } else if (showLoading) {
+    tabContent.innerHTML = renderLoadingState('Loading Water Castle...');
+  }
+
+  try {
+    const [wcRes, econRes, txRes] = await Promise.all([
+      fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/water-castle`),
+      state.economyInfo ? Promise.resolve(null) : fetch('/api/public/economy'),
+      fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/transactions?limit=12`)
+    ]);
+
+    if (!wcRes.ok) {
+      throw new Error('Could not load Water Castle data.');
+    }
+
+    const wcData = await wcRes.json();
+    if (wcData.player) {
+      state.player = { ...(state.player || {}), ...wcData.player };
+    }
+    state.waterCastle = wcData.waterCastle;
+
+    if (econRes && econRes.ok) {
+      state.economyInfo = await econRes.json();
+    }
+    if (txRes && txRes.ok) {
+      const txJson = await txRes.json();
+      state.transactions = txJson.transactions || [];
+    }
+
+    updateStatsDom();
+    updateStreakDom();
+    const heroBal = document.getElementById('profile-hero-balance');
+    if (heroBal && state.player) {
+      heroBal.textContent = Number(state.player.balance || 0).toLocaleString() + ' GOTI';
+    }
+
+    renderWaterCastleSection(state.waterCastle);
+  } catch (err) {
+    tabContent.innerHTML = `<div class="empty-state"><h3>Water Castle Unavailable</h3><p>${escapeHtml(err.message)}</p></div>`;
+  }
+}
+
+function renderWaterCastleSection(wc) {
+  const tabContent = document.getElementById('tab-content');
+  if (!tabContent || !wc) return;
+
+  const balance = Number(wc.balance ?? state.player?.balance ?? 0);
+  const level = Number(wc.castleLevel || 0);
+  const maxLevel = Number(wc.maxLevel || 50);
+  const required = Number(wc.requiredGoti || 0);
+  const contributed = Number(wc.currentUpgradeContribution || 0);
+  const remaining = Number(wc.remainingGoti || 0);
+  const progressPct = Number(wc.progressPercentage || 0);
+  const fallbackImg = wc.fallbackImage || '/assets/castles/fallback_castle.svg';
+  const streak = Number(state.player?.attendanceStreak || 0);
+  const longestStreak = Number(state.player?.longestAttendanceStreak || 0);
+
+  const flashClass = state.castleUpgradedFlash ? 'upgraded-flash' : '';
+  state.castleUpgradedFlash = false;
+
+  const maxFillable = Math.min(balance, remaining);
+  const q25 = Math.max(1, Math.min(maxFillable, Math.floor(remaining * 0.25)));
+  const q50 = Math.max(1, Math.min(maxFillable, Math.floor(remaining * 0.5)));
+
+  const contribHistory = (wc.recentContributions && wc.recentContributions.length > 0)
+    ? wc.recentContributions.map((c) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--bg-deep);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);">
+          <div>
+            <div style="font-weight:700;font-size:0.9rem;color:${c.upgraded ? '#38BDF8' : 'var(--text-main)'};">
+              ${c.upgraded ? `🏰 Upgraded Lv.${c.levelBefore} → Lv.${c.levelAfter}` : `💧 Contributed toward Lv.${c.levelBefore + 1}`}
+            </div>
+            <div style="font-size:0.75rem;color:var(--text-muted);">${c.source.toUpperCase()} · ${formatTimeAgo(c.createdAt)}</div>
+          </div>
+          <div style="font-family:var(--font-heading);font-weight:700;color:#FCA5A5;">-${Number(c.amount).toLocaleString()} GOTI</div>
+        </div>
+      `).join('')
+    : '<div style="color:var(--text-muted);font-size:0.88rem;padding:12px 0;">No contributions yet. Enter an amount above to begin upgrading your Water Castle!</div>';
+
+  const txMarkup = (state.transactions && state.transactions.length > 0)
+    ? state.transactions.map((t) => {
+        const pos = t.amountDelta > 0;
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--bg-deep);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);">
+            <div>
+              <div style="font-weight:600;font-size:0.88rem;color:var(--text-main);">${escapeHtml(t.detail || t.txType)}</div>
+              <div style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(t.txType)} · ${escapeHtml(t.source)} · ${formatTimeAgo(t.createdAt)}</div>
+            </div>
+            <div style="font-family:var(--font-heading);font-weight:700;color:${pos ? '#34D399' : '#FCA5A5'};">${pos ? '+' : ''}${Number(t.amountDelta).toLocaleString()} GOTI</div>
+          </div>
+        `;
+      }).join('')
+    : '<div style="color:var(--text-muted);font-size:0.88rem;padding:12px 0;">No GOTI ledger entries recorded yet.</div>';
+
+  const levelsRoadmap = (wc.levels || []).map((lvl) => {
+    const isCurrent = lvl.level === level;
+    const isDone = lvl.level < level;
+    return `
+      <div class="wc-tier-card ${isCurrent ? 'current' : isDone ? 'completed' : ''}">
+        <img src="${escapeHtml(lvl.castleImage)}" alt="Water Castle Level ${lvl.level}" loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}';"/>
+        <div style="font-family:var(--font-heading);font-weight:700;font-size:0.95rem;margin-top:6px;color:${isCurrent ? '#7DD3FC' : 'var(--text-main)'};">
+          Level ${lvl.level}
+        </div>
+        <div style="font-size:0.75rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(lvl.title)}">${escapeHtml(lvl.title)}</div>
+        <div style="font-size:0.74rem;margin-top:4px;color:${isDone ? '#34D399' : 'var(--text-muted)'};">
+          ${isDone ? '✓ Completed' : (lvl.level >= maxLevel ? 'Max Tier' : `Next: ${Number(lvl.requiredGoti).toLocaleString()} GOTI`)}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  tabContent.innerHTML = `
+    <section class="wc-section" id="water-castle-section" aria-label="Water Castle">
+      <div class="wc-hero-card">
+        <div class="wc-visual-stage ${flashClass}" id="wc-visual-stage">
+          <img id="wc-castle-image" src="${escapeHtml(wc.castleImage)}" alt="Water Castle Level ${level}" class="wc-castle-img"
+               onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}';"/>
+        </div>
+
+        <div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+            <span class="wc-level-pill" id="wc-level-heading">WATER CASTLE — LEVEL ${level}</span>
+            <span class="profile-streak-badge">🔥 Attendance Streak: ${streak} (Best: ${longestStreak})</span>
+          </div>
+          <h2 class="wc-title" id="wc-castle-title">${escapeHtml(wc.title)}</h2>
+          <p class="wc-subtitle">${escapeHtml(wc.description || 'Contribute GOTI to reinforce and evolve your personal Water Castle.')}</p>
+
+          <div class="wc-metrics-grid">
+            <div class="wc-metric-box">
+              <span class="wc-metric-label">Your GOTI Balance</span>
+              <span class="wc-metric-val" id="wc-player-balance" style="color:#FBBF24;">${balance.toLocaleString()} GOTI</span>
+            </div>
+            <div class="wc-metric-box">
+              <span class="wc-metric-label">Contributed</span>
+              <span class="wc-metric-val" id="wc-contributed-val" style="color:#38BDF8;">${contributed.toLocaleString()} GOTI</span>
+            </div>
+            <div class="wc-metric-box">
+              <span class="wc-metric-label">Required (Next Lv)</span>
+              <span class="wc-metric-val" id="wc-required-val">${wc.isMaxLevel ? 'MAX' : required.toLocaleString() + ' GOTI'}</span>
+            </div>
+            <div class="wc-metric-box">
+              <span class="wc-metric-label">Remaining</span>
+              <span class="wc-metric-val" id="wc-remaining-val" style="color:#FFA5B2;">${wc.isMaxLevel ? '0 GOTI' : remaining.toLocaleString() + ' GOTI'}</span>
+            </div>
+          </div>
+
+          <div class="wc-progress-header">
+            <span style="color:var(--text-secondary);">Upgrade Progress ${wc.isMaxLevel ? '(Maximum Level)' : `to Level ${level + 1}`}</span>
+            <strong id="wc-progress-pct" style="font-family:var(--font-heading);font-size:1.2rem;color:#38BDF8;">${progressPct.toFixed(2)}%</strong>
+          </div>
+          <div class="wc-progress-track" role="progressbar" aria-valuenow="${progressPct}" aria-valuemin="0" aria-valuemax="100">
+            <div class="wc-progress-fill" id="wc-progress-bar" style="width:${progressPct}%;"></div>
+          </div>
+
+          ${wc.isMaxLevel ? `
+            <div class="wc-chat-guide-panel">
+              <strong style="color:#34D399;font-size:1.05rem;">🏆 Maximum Water Castle Level Achieved!</strong>
+              <p style="color:var(--text-secondary);font-size:0.88rem;margin:6px 0 0;">
+                Total GOTI invested: <strong>${Number(wc.totalGotiSpent || 0).toLocaleString()} GOTI</strong>. Stay tuned for future castle tiers!
+              </p>
+            </div>
+          ` : `
+            <div class="wc-chat-guide-panel">
+              <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
+                <div style="font-size:1.6rem;line-height:1;">💬</div>
+                <div>
+                  <h4 style="margin:0;font-size:1.05rem;color:var(--text-main);font-family:var(--font-heading);letter-spacing:0.5px;">UPGRADE VIA STREAM CHAT</h4>
+                  <p style="margin:2px 0 0;font-size:0.84rem;color:var(--text-secondary);">
+                    This companion website is read-only. All GOTI donations and castle upgrades are executed live through YouTube stream chat commands!
+                  </p>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
+                <div style="background:var(--bg-deep);padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
+                  <div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.5px;">Check Castle Level</div>
+                  <code style="color:var(--accent-crimson);font-size:0.95rem;font-weight:700;">!castle</code>
+                  <div style="font-size:0.72rem;color:var(--text-secondary);margin-top:2px;">Check level &amp; progress</div>
+                </div>
+                <div style="background:var(--bg-deep);padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
+                  <div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.5px;">Upgrade / Donate Amount</div>
+                  <code style="color:var(--accent-crimson);font-size:0.95rem;font-weight:700;">!castle &lt;amount&gt;</code>
+                  <div style="font-size:0.72rem;color:var(--text-secondary);margin-top:2px;">e.g. <code>!castle 5000</code> or <code>!castle 5k</code></div>
+                </div>
+                <div style="background:var(--bg-deep);padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
+                  <div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.5px;">Donate All GOTI</div>
+                  <code style="color:var(--accent-crimson);font-size:0.95rem;font-weight:700;">!castleall</code>
+                  <div style="font-size:0.72rem;color:var(--text-secondary);margin-top:2px;">Contribute full remaining/balance</div>
+                </div>
+              </div>
+            </div>
+          `}
+        </div>
+      </div>
+
+      <div class="wc-two-col">
+        <div class="wc-panel">
+          <h3 style="font-size:1.2rem;margin-bottom:12px;">🏰 Castle Contribution History</h3>
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:320px;overflow-y:auto;">
+            ${contribHistory}
+          </div>
+        </div>
+        <div class="wc-panel">
+          <h3 style="font-size:1.2rem;margin-bottom:12px;">📜 GOTI Transaction Ledger</h3>
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:320px;overflow-y:auto;">
+            ${txMarkup}
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h3 style="font-size:1.25rem;">Water Castle Progression Tiers (Levels 0 – ${maxLevel})</h3>
+          <span style="font-size:0.82rem;color:var(--text-secondary);">Each level unlocks a new visual castle design</span>
+        </div>
+        <div class="wc-roadmap-grid">
+          ${levelsRoadmap}
+        </div>
+      </div>
+    </section>
   `;
 }
 
@@ -1273,7 +1640,7 @@ function renderProfileNotFound(attemptedId) {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">COLLECTION</span></div>
+          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
         </a>
       </div>
     </header>
@@ -1359,7 +1726,7 @@ function renderServerError(attemptedId, message) {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">COLLECTION</span></div>
+          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
         </a>
       </div>
     </header>
@@ -1414,7 +1781,7 @@ function renderNetworkError(attemptedId, message) {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">COLLECTION</span></div>
+          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
         </a>
       </div>
     </header>
