@@ -783,7 +783,7 @@ function renderProfileShell() {
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
           Overview
         </button>
-        <button class="tab-btn" data-tab="water-castle" onclick="switchTab('water-castle')">
+        <button class="tab-btn" data-tab="water-castle" onclick="switchTab('water-castle')" onmouseenter="prefetchWaterCastle(state.publicPlayerId)" onfocus="prefetchWaterCastle(state.publicPlayerId)">
           🏰 WATER CASTLE
           <span class="tab-count" id="castle-tab-badge">Lv.${castleLevel}</span>
         </button>
@@ -857,7 +857,7 @@ function renderProfileShell() {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
               Overview
             </button>
-            <button class="tab-btn" data-tab="water-castle" onclick="switchTab('water-castle')">
+            <button class="tab-btn" data-tab="water-castle" onclick="switchTab('water-castle')" onmouseenter="prefetchWaterCastle(state.publicPlayerId)" onfocus="prefetchWaterCastle(state.publicPlayerId)">
               🏰 WATER CASTLE
               <span class="tab-count" id="castle-tab-badge">Lv.${castleLevel}</span>
             </button>
@@ -926,7 +926,7 @@ function updateStatsDom() {
     </div>
 
     <!-- Water Castle Card -->
-    <div class="stat-card castle-stat-card" style="cursor: pointer;" onclick="switchTab('water-castle')">
+    <div class="stat-card castle-stat-card" style="cursor: pointer;" onclick="switchTab('water-castle')" onmouseenter="prefetchWaterCastle(state.publicPlayerId)">
       <div class="stat-header">
         <span class="stat-label">WATER CASTLE</span>
         <span class="stat-icon">🏰</span>
@@ -1296,19 +1296,141 @@ function renderAchievementsTab(data) {
 }
 
 /* ==========================================================================
-   RENDERERS — WATER CASTLE SECTION & ECONOMY
+   RENDERERS — WATER CASTLE SECTION & SKELETON LOADER
    ========================================================================== */
+
+function renderWaterCastleSkeleton() {
+  return `
+    <section class="wc-section" id="water-castle-section" aria-label="Loading Water Castle" aria-busy="true">
+      <div class="wc-hero-card">
+        <div class="wc-visual-stage" style="border-color: rgba(56, 189, 248, 0.25);">
+          <div class="wc-skeleton-stage">
+            <div class="pulse-dot" style="background:#38BDF8;width:14px;height:14px;"></div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px;">
+            <div class="wc-skeleton" style="width:190px;height:26px;border-radius:9999px;"></div>
+            <div class="wc-skeleton" style="width:170px;height:26px;border-radius:var(--radius-sm);"></div>
+          </div>
+          <div class="wc-skeleton" style="width:55%;height:32px;margin-bottom:10px;"></div>
+          <div class="wc-skeleton" style="width:85%;height:18px;margin-bottom:20px;"></div>
+
+          <div class="wc-metrics-grid">
+            <div class="wc-metric-box" style="padding:14px;">
+              <div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div>
+              <div class="wc-skeleton" style="width:75%;height:22px;"></div>
+            </div>
+            <div class="wc-metric-box" style="padding:14px;">
+              <div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div>
+              <div class="wc-skeleton" style="width:75%;height:22px;"></div>
+            </div>
+            <div class="wc-metric-box" style="padding:14px;">
+              <div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div>
+              <div class="wc-skeleton" style="width:75%;height:22px;"></div>
+            </div>
+            <div class="wc-metric-box" style="padding:14px;">
+              <div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div>
+              <div class="wc-skeleton" style="width:75%;height:22px;"></div>
+            </div>
+          </div>
+
+          <div class="wc-progress-header" style="margin-top:16px;">
+            <div class="wc-skeleton" style="width:180px;height:14px;"></div>
+            <div class="wc-skeleton" style="width:55px;height:20px;"></div>
+          </div>
+          <div class="wc-progress-track">
+            <div class="wc-skeleton" style="width:100%;height:100%;border-radius:9999px;"></div>
+          </div>
+
+          <div class="wc-chat-guide-panel" style="margin-top:18px;padding:16px;">
+            <div class="wc-skeleton" style="width:35%;height:18px;margin-bottom:12px;"></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
+              <div class="wc-skeleton" style="height:62px;"></div>
+              <div class="wc-skeleton" style="height:62px;"></div>
+              <div class="wc-skeleton" style="height:62px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-two-col">
+        <div class="wc-panel">
+          <div class="wc-skeleton" style="width:45%;height:22px;margin-bottom:16px;"></div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="wc-skeleton" style="height:48px;"></div>
+            <div class="wc-skeleton" style="height:48px;"></div>
+            <div class="wc-skeleton" style="height:48px;"></div>
+          </div>
+        </div>
+        <div class="wc-panel">
+          <div class="wc-skeleton" style="width:45%;height:22px;margin-bottom:16px;"></div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div class="wc-skeleton" style="height:48px;"></div>
+            <div class="wc-skeleton" style="height:48px;"></div>
+            <div class="wc-skeleton" style="height:48px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+          <div class="wc-skeleton" style="width:40%;height:22px;"></div>
+          <div class="wc-skeleton" style="width:25%;height:14px;"></div>
+        </div>
+        <div class="wc-roadmap-grid">
+          ${Array.from({ length: 8 }).map(() => `
+            <div class="wc-tier-card" style="padding:12px;">
+              <div class="wc-skeleton-tier-thumb"></div>
+              <div class="wc-skeleton" style="width:55%;height:16px;margin-top:8px;"></div>
+              <div class="wc-skeleton" style="width:85%;height:12px;margin-top:4px;"></div>
+              <div class="wc-skeleton" style="width:45%;height:12px;margin-top:4px;"></div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function prefetchWaterCastle(publicPlayerId) {
+  if (!publicPlayerId) return;
+  const cacheKey = `${publicPlayerId}:water-castle`;
+  if (state.tabCache[cacheKey]) return;
+  fetchWaterCastleData(publicPlayerId, cacheKey, false);
+}
 
 async function loadWaterCastleSection(publicPlayerId, showLoading = true) {
   const tabContent = document.getElementById('tab-content');
   if (!tabContent || !publicPlayerId) return;
 
-  if (state.waterCastle && !showLoading) {
-    renderWaterCastleSection(state.waterCastle);
-  } else if (showLoading) {
-    tabContent.innerHTML = renderLoadingState('Loading Water Castle...');
+  const cacheKey = `${publicPlayerId}:water-castle`;
+
+  // 1. Instant 0ms Render from in-memory cache
+  if (state.tabCache[cacheKey]) {
+    renderWaterCastleSection(state.tabCache[cacheKey]);
+    // Silent background revalidation without wiping the screen
+    fetchWaterCastleData(publicPlayerId, cacheKey, false);
+    return;
   }
 
+  // 2. If waterCastle object is already available with levels, render instantly
+  if (state.waterCastle && state.waterCastle.levels && state.waterCastle.levels.length > 0) {
+    renderWaterCastleSection(state.waterCastle);
+    fetchWaterCastleData(publicPlayerId, cacheKey, false);
+    return;
+  }
+
+  // 3. First load: Render high-fidelity skeleton immediately with 0ms delay
+  if (showLoading) {
+    tabContent.innerHTML = renderWaterCastleSkeleton();
+  }
+
+  await fetchWaterCastleData(publicPlayerId, cacheKey, true);
+}
+
+async function fetchWaterCastleData(publicPlayerId, cacheKey, updateDomOnSuccess = true) {
   try {
     const [wcRes, econRes, txRes] = await Promise.all([
       fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/water-castle`),
@@ -1325,6 +1447,7 @@ async function loadWaterCastleSection(publicPlayerId, showLoading = true) {
       state.player = { ...(state.player || {}), ...wcData.player };
     }
     state.waterCastle = wcData.waterCastle;
+    state.tabCache[cacheKey] = wcData.waterCastle;
 
     if (econRes && econRes.ok) {
       state.economyInfo = await econRes.json();
@@ -1341,9 +1464,22 @@ async function loadWaterCastleSection(publicPlayerId, showLoading = true) {
       heroBal.textContent = Number(state.player.balance || 0).toLocaleString() + ' GOTI';
     }
 
-    renderWaterCastleSection(state.waterCastle);
+    // Preload hero castle image into browser memory so there is no pop-in flash
+    if (wcData.waterCastle?.castleImage) {
+      const img = new Image();
+      img.src = wcData.waterCastle.castleImage;
+    }
+
+    if (updateDomOnSuccess && state.activeTab === 'water-castle') {
+      renderWaterCastleSection(state.waterCastle);
+    }
   } catch (err) {
-    tabContent.innerHTML = `<div class="empty-state"><h3>Water Castle Unavailable</h3><p>${escapeHtml(err.message)}</p></div>`;
+    if (updateDomOnSuccess && state.activeTab === 'water-castle') {
+      const tabContent = document.getElementById('tab-content');
+      if (tabContent) {
+        tabContent.innerHTML = `<div class="empty-state"><h3>Water Castle Unavailable</h3><p>${escapeHtml(err.message)}</p></div>`;
+      }
+    }
   }
 }
 
@@ -1403,7 +1539,9 @@ function renderWaterCastleSection(wc) {
     const isDone = lvl.level < level;
     return `
       <div class="wc-tier-card ${isCurrent ? 'current' : isDone ? 'completed' : ''}">
-        <img src="${escapeHtml(lvl.castleImage)}" alt="Water Castle Level ${lvl.level}" loading="lazy" onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}';"/>
+        <div class="wc-tier-img-box">
+          <img src="${escapeHtml(lvl.castleImage)}" alt="Water Castle Level ${lvl.level}" loading="lazy" decoding="async" width="150" height="200" onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}';"/>
+        </div>
         <div style="font-family:var(--font-heading);font-weight:700;font-size:0.95rem;margin-top:6px;color:${isCurrent ? '#7DD3FC' : 'var(--text-main)'};">
           Level ${lvl.level}
         </div>
@@ -1420,6 +1558,7 @@ function renderWaterCastleSection(wc) {
       <div class="wc-hero-card">
         <div class="wc-visual-stage ${flashClass}" id="wc-visual-stage">
           <img id="wc-castle-image" src="${escapeHtml(wc.castleImage)}" alt="Water Castle Level ${level}" class="wc-castle-img"
+               fetchpriority="high" decoding="async" width="300" height="400"
                onerror="this.onerror=null;this.src='${escapeHtml(fallbackImg)}';"/>
         </div>
 
@@ -1867,6 +2006,8 @@ window.retryLoadProfile = function(identifier) {
   }
   loadPlayerProfile(identifier, true);
 };
+
+window.prefetchWaterCastle = prefetchWaterCastle;
 
 function escapeHtml(str) {
   if (!str) return '';
