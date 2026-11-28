@@ -236,8 +236,24 @@ if (process.argv[1] && process.argv[1].endsWith('index.js')) {
     console.log(`⚡ Real-time SSE enabled`);
   });
 
+  // Secondary fallback port 3893 listener for seamless compatibility
+  let secondaryServer = null;
+  if (config.port !== 3893) {
+    try {
+      secondaryServer = createServer();
+      secondaryServer.listen(3893, '0.0.0.0', () => {
+        console.log(`🚀 Collection Server compatibility listener active at http://localhost:3893`);
+      }).on('error', () => {
+        // Port 3893 already bound or restricted, ignored safely
+      });
+    } catch (_) {}
+  }
+
   const cleanup = () => {
     console.log('\nShutting down server...');
+    if (secondaryServer) {
+      try { secondaryServer.close(); } catch (_) {}
+    }
     server.close(() => {
       closeDb();
       console.log('Database connection closed. Goodbye!');
