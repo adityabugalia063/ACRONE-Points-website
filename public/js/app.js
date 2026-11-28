@@ -1606,14 +1606,9 @@ function renderWaterCastleSection(wc) {
             </div>
           ` : `
             <div class="wc-chat-guide-panel">
-              <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;">
-                <div style="font-size:1.6rem;line-height:1;">💬</div>
-                <div>
-                  <h4 style="margin:0;font-size:1.05rem;color:var(--text-main);font-family:var(--font-heading);letter-spacing:0.5px;">UPGRADE VIA STREAM CHAT</h4>
-                  <p style="margin:2px 0 0;font-size:0.84rem;color:var(--text-secondary);">
-                    This companion website is read-only. All GOTI donations and castle upgrades are executed live through YouTube stream chat commands!
-                  </p>
-                </div>
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+                <div style="font-size:1.4rem;line-height:1;">💬</div>
+                <h4 style="margin:0;font-size:1.05rem;color:var(--text-main);font-family:var(--font-heading);letter-spacing:0.5px;">UPGRADE VIA STREAM CHAT</h4>
               </div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;">
                 <div style="background:var(--bg-deep);padding:10px 14px;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
