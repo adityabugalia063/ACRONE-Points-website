@@ -1,0 +1,174 @@
+{
+  "schemaVersion": "1.0.0",
+  "game": "GOTI Fish Fight",
+  "format": "5v5 3D turn-based auto-battler",
+  "spectatorMode": false,
+  "lockedDecisions": {
+    "combat": "round_based_auto",
+    "teamSizePerPlayer": 5,
+    "maxRounds": 5,
+    "maxActionsPerLivingFishPerRound": 1,
+    "fishSource": "existing_GOTI_fish_inventory",
+    "duplicates": "allowed_only_up_to_owned_quantity_and_each_slot_consumes_one_copy",
+    "fusion": false,
+    "individualFishLeveling": false,
+    "cosmeticVariants": false,
+    "comboAbilities": true,
+    "specialAbilityActivation": "automatic",
+    "matchmaking": "friends_only",
+    "challengeExpirySeconds": 60,
+    "teamPreparationSeconds": 30,
+    "reconnectWindowSeconds": 30,
+    "spectatorMode": false,
+    "resultTracking": [
+      "win",
+      "loss",
+      "draw",
+      "aborted"
+    ]
+  },
+  "turnOrder": "At the start of each round, sort all living fish by effective SPD descending. Resolve each fish once in that order. If eliminated before its turn, skip its action. Ties use deterministic match-seed + stable team-slot ordering.",
+  "perFishAction": "Each living fish may perform at most one proactive action per round: normal attack, special ability, or combo participation. Reactive shields/poison triggers do not grant extra proactive actions.",
+  "defaultAction": "Normal attack against the legal target selected by deterministic tactic/target rules.",
+  "targeting": {
+    "normalAttack": "target front-row enemy first; if no front-row enemies remain, target any living enemy",
+    "backlinePiercing": "only abilities explicitly marked to bypass front-row protection may target back row",
+    "targetTieBreak": "apply selected team tactic then lowest HP percentage then stable slot order"
+  },
+  "formationOptions": [
+    {
+      "id": "balanced",
+      "name": "Balanced",
+      "front": 2,
+      "back": 3
+    },
+    {
+      "id": "offensive",
+      "name": "Offensive",
+      "front": 3,
+      "back": 2
+    },
+    {
+      "id": "defensive",
+      "name": "Defensive",
+      "front": 1,
+      "back": 4
+    }
+  ],
+  "teamTactics": [
+    {
+      "id": "aggressive",
+      "description": "Prefer a legal low-HP target and prioritize attack abilities."
+    },
+    {
+      "id": "balanced",
+      "description": "Use normal front-line targeting and balanced defensive/support conditions."
+    },
+    {
+      "id": "defensive",
+      "description": "Prioritize survival, shields, and healing when thresholds are met."
+    }
+  ],
+  "baseDamageFormula": "max(1, floor((attacker.ATK * abilityMultiplier) * 100 / (100 + defenderEffectiveDEF)))",
+  "castleAura": {
+    "formula": "min(20, castleLevel * 0.2) percent",
+    "appliesTo": [
+      "outgoing_attack_damage",
+      "effective_defence",
+      "healing_output"
+    ],
+    "doesNotApplyTo": [
+      "max_hp",
+      "speed",
+      "number_of_actions",
+      "ability_cooldowns",
+      "status_effect_duration",
+      "fish_base_stats"
+    ],
+    "calculation": "Apply the player castle aura as a team-wide temporary battle modifier. Never write aura values back to fish or inventory records.",
+    "previewLabel": "Castle Aura +X% ATK / DEF / Healing"
+  },
+  "specialAbilities": {
+    "activation": "automatic",
+    "earliestRound": 2,
+    "maxUsesPerFishPerMatch": 1,
+    "ifConditionNotMet": "perform normal attack",
+    "abilityActionConsumesFishAction": true,
+    "hardStun": "not allowed; control abilities may reduce SPD but must not remove a full action",
+    "healingCap": "cannot exceed target max HP",
+    "shieldCap": "shield amount is capped at 20% of recipient max HP from all sources combined"
+  },
+  "combos": {
+    "activation": "automatic",
+    "maxPerTeamPerRound": 1,
+    "usesPerComboPerMatch": 1,
+    "partnersMustBeAlive": true,
+    "bothPartnerActionsConsumed": true,
+    "ifPartnerAlreadyActed": "defer to next round if still possible"
+  },
+  "endConditions": {
+    "immediateWin": "If only one team has living fish after an action resolves, that team wins immediately.",
+    "simultaneousElimination": "If both teams are eliminated in the same resolution, draw.",
+    "afterRound5": "If both teams still have living fish, compare remaining total HP percentage using each original team total max HP as denominator. Higher percentage wins; exact tie is draw.",
+    "hpPercentage": "sum(currentHP of surviving team) / sum(maxHP of all five fish in that team) * 100"
+  },
+  "disconnect": {
+    "pauseBattle": true,
+    "reconnectSeconds": 30,
+    "resumeFromSavedState": true,
+    "noReconnect": "connected opponent wins by forfeit",
+    "bothDisconnect": "technical abort / refund under test-mode wallet policy",
+    "serverFailure": "never count as player forfeit; mark aborted and restore any reserved test stakes"
+  },
+  "challengeFlow": {
+    "command": "!fishfight <amount>",
+    "example": "!fishfight 5000",
+    "eachPlayerStakeExample": 5000,
+    "totalPoolExample": 10000,
+    "challengeLinkExpiresSeconds": 60,
+    "acceptedChallengeTeamPreparationSeconds": 30,
+    "acceptance": "one accepted challenger only; atomic consume; one-time opaque challenge token",
+    "previewImmediately": [
+      "challenger_display_name",
+      "challenger_avatar",
+      "stake_per_player",
+      "total_pool",
+      "proposed_payout",
+      "platform_fee",
+      "castle_level",
+      "castle_image",
+      "castle_aura_percent",
+      "challenge_expiry_countdown",
+      "5v5_auto_battle_rules"
+    ],
+    "fishTeamVisibility": "Reveal both five-fish teams only after both players have locked their lineups.",
+    "preparationTimeout": "If exactly one player has locked a valid team, the unready player forfeits. If neither player locks a team, abort and release both reserved test stakes."
+  },
+  "payoutProposal": {
+    "selectedGrossPoolShareToWinnerPercent": 95,
+    "platformFeePercent": 5,
+    "examplePool": 10000,
+    "exampleWinnerAmount": 9500,
+    "examplePlatformFee": 500,
+    "note": "This is the latest selected arithmetic (95/5), replacing the earlier 80% idea. This is a design-only proposal."
+  },
+  "economySafety": {
+    "productionPaidStakeSettlementEnabled": false,
+    "reason": "GOTI can be purchased with real money; paid-entry and prize settlement must remain disabled until applicable legal, platform, payment and consumer-protection review is completed.",
+    "safeDevelopmentMode": "Use zero-cost friend matches or simulated, non-purchasable test tokens. Do not debit or credit live GOTI stakes in the initial build.",
+    "noCashout": "Do not add cash withdrawal or conversion."
+  },
+  "identity": {
+    "login": "Google OAuth 2.0 authorization-code flow handled server-side",
+    "requiredScopes": [
+      "openid",
+      "email",
+      "profile",
+      "https://www.googleapis.com/auth/youtube.readonly"
+    ],
+    "youtubeVerification": "Use the authorized user token to call YouTube Data API channels.list with part=id,snippet and mine=true. Compare returned channel ID(s) exactly against existing players.youtube_channel_id.",
+    "mismatch": "Reject play access; no manual code fallback, no chat-code linking, no alternate account selection.",
+    "accountBinding": "One Google sub maps to one existing GOTI player/channel; enforce unique mapping in both directions.",
+    "store": "Persist Google sub and matched GOTI player ID. Keep OAuth tokens encrypted server-side only if recurring verification is required; never expose them to browser."
+  }
+}

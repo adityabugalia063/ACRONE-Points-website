@@ -210,7 +210,7 @@ export class InventoryService {
     );
     const owned = inv ? inv.quantity : 0;
 
-    // Check active unexpired reservations
+    // Check active unexpired reservations (sales reservations + active fish fight reservations)
     const resRow = await queryOne(
       `SELECT COALESCE(SUM(quantity), 0) as reserved_total
        FROM sales_reservations
@@ -218,7 +218,20 @@ export class InventoryService {
       [player.id, itemId, now]
     );
 
-    const currentlyReserved = Number(resRow?.reserved_total || 0);
+    let ffReserved = 0;
+    try {
+      const ffResRow = await queryOne(
+        `SELECT COALESCE(SUM(quantity), 0) as ff_reserved_total
+         FROM fish_fight_inventory_reservations
+         WHERE player_id = ? AND item_id = ? AND status = 'reserved'`,
+        [player.id, itemId]
+      );
+      ffReserved = Number(ffResRow?.ff_reserved_total || 0);
+    } catch {
+      // Graceful fallback if table not yet initialized
+    }
+
+    const currentlyReserved = Number(resRow?.reserved_total || 0) + ffReserved;
     const available = owned - currentlyReserved;
 
     if (available < parsedQty) {

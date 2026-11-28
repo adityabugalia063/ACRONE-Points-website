@@ -4,6 +4,7 @@ import path from 'node:path';
 import { config, validateProductionConfig } from '../config.js';
 import { initSchema } from './schema.js';
 import { seedCatalog } from './seed.js';
+import { seedFishCombatData } from './fishCombatSeed.js';
 
 let clientInstance = null;
 let initPromise = null;
@@ -56,6 +57,7 @@ export async function ensureDbReady() {
       }
       await initSchema(client);
       await seedCatalog(client);
+      await seedFishCombatData(client);
       return client;
     })();
   }
@@ -126,6 +128,8 @@ export async function withTransaction(callback) {
   writeQueue = task.catch(() => {});
   return task;
 }
+
+export { withTransaction as transaction };
 
 export async function txnQueryOne(txn, sql, args = []) {
   const res = await txn.execute({ sql, args });

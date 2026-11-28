@@ -1,0 +1,61 @@
+﻿itemId,name,rarity,HP,ATK,DEF,SPD,basePower,role,ability,abilityType,existingImagePath
+fish_common_sardine,Common Sardine,common,110,31,18,34,112,speed,Quick Dash,speed_burst,/assets/items/fish_common_sardine.svg
+fish_pond_perch,Pond Perch,common,120,30,20,30,111,balanced,Steady Strike,single_strike,/assets/items/fish_pond_perch.svg
+fish_stream_minnow,Stream Minnow,common,110,31,18,34,112,speed,Evasion,evasion,/assets/items/fish_stream_minnow.svg
+fish_mud_carp,Mud Carp,common,140,26,25,27,112,tank,Mud Shield,self_shield,/assets/items/fish_mud_carp.svg
+fish_bluegill,Bluegill,common,128,29,22,28,112,tank,Fin Guard,ally_shield,/assets/items/fish_bluegill.svg
+fish_river_chub,River Chub,common,128,32,17,27,109,striker,Heavy Bite,single_strike,/assets/items/fish_river_chub.svg
+fish_sand_goby,Sand Goby,common,125,28,24,27,111,disruptor,Camouflage,evasion,/assets/items/fish_sand_goby.svg
+fish_brook_trout,Brook Trout,common,115,35,17,26,111,striker,Precision Strike,execute_strike,/assets/items/fish_brook_trout.svg
+fish_spotted_crappie,Spotted Crappie,common,110,31,18,34,112,speed,Multi Hit,multi_hit,/assets/items/fish_spotted_crappie.svg
+fish_channel_catfish,Channel Catfish,common,140,26,25,27,112,tank,Stun Whiskers,slow_debuff,/assets/items/fish_channel_catfish.svg
+fish_striped_mullet,Striped Mullet,common,110,31,18,34,112,speed,Rapid Dash,speed_burst,/assets/items/fish_striped_mullet.svg
+fish_herring,Silver Herring,common,128,29,22,28,112,support,Schooling Current,team_buff,/assets/items/fish_herring.svg
+fish_anchovy,Ocean Anchovy,common,108,33,16,33,111,speed,Swift Bite,single_strike,/assets/items/fish_anchovy.svg
+fish_bullhead,Yellow Bullhead,common,140,26,25,27,112,tank,Iron Skin,self_shield,/assets/items/fish_bullhead.svg
+fish_sunfish,Pumpkinseed Sunfish,common,128,29,22,28,112,support,Solar Guard,team_shield,/assets/items/fish_sunfish.svg
+fish_rainbow_trout,Rainbow Trout,uncommon,120,37,19,26,117,striker,Rainbow Burst,single_strike,/assets/items/fish_rainbow_trout.svg
+fish_largemouth_bass,Largemouth Bass,uncommon,133,34,19,27,115,striker,Ambush Bite,execute_strike,/assets/items/fish_largemouth_bass.svg
+fish_walleye,Golden Walleye,uncommon,113,35,18,33,117,speed,Critical Vision,execute_strike,/assets/items/fish_walleye.svg
+fish_atlantic_cod,Atlantic Cod,uncommon,145,28,27,27,118,tank,Cold Armour,self_shield,/assets/items/fish_atlantic_cod.svg
+fish_spotted_flounder,Spotted Flounder,uncommon,130,30,26,27,117,tank,Deep Camouflage,evasion,/assets/items/fish_spotted_flounder.svg
+fish_king_mackerel,King Mackerel,uncommon,115,33,20,34,118,speed,Turbo Rush,speed_burst,/assets/items/fish_king_mackerel.svg
+fish_lake_sturgeon,River Sturgeon,uncommon,145,28,27,27,118,tank,Ancient Armour,self_shield,/assets/items/fish_lake_sturgeon.svg
+fish_red_snapper,Crimson Snapper,uncommon,120,37,19,26,117,striker,Bleeding Strike,damage_over_time,/assets/items/fish_red_snapper.svg
+fish_tiger_muskie,Tiger Muskie,uncommon,133,34,19,27,115,striker,Predator Bite,execute_strike,/assets/items/fish_tiger_muskie.svg
+fish_mahi_mahi,Dorado Mahi,uncommon,115,33,20,34,118,speed,Speed Current,team_buff,/assets/items/fish_mahi_mahi.svg
+fish_halibut,Pacific Halibut,uncommon,145,28,27,27,118,tank,Heavy Guard,self_shield,/assets/items/fish_halibut.svg
+fish_sea_bass,Black Sea Bass,uncommon,130,30,26,27,117,tank,Reef Shield,team_shield,/assets/items/fish_sea_bass.svg
+fish_arctic_char,Arctic Char,uncommon,130,30,26,27,117,disruptor,Frost Slow,slow_debuff,/assets/items/fish_arctic_char.svg
+fish_barramundi,Barramundi,uncommon,120,37,19,26,117,striker,Leap Attack,backline_strike,/assets/items/fish_barramundi.svg
+fish_cutthroat_trout,Cutthroat Trout,uncommon,125,32,22,30,117,balanced,Crimson Slash,bleed_strike,/assets/items/fish_cutthroat_trout.svg
+fish_golden_koi,Golden Koi,rare,138,33,25,30,124,support,Healing Wave,team_heal,/assets/items/fish_golden_koi.svg
+fish_sailfish,Cobalt Sailfish,rare,120,35,21,36,124,speed,Piercing Dash,backline_strike,/assets/items/fish_sailfish.svg
+fish_yellowfin_tuna,Yellowfin Tuna,rare,138,36,20,29,122,striker,Power Charge,single_strike,/assets/items/fish_yellowfin_tuna.svg
+fish_electric_eel,Surge Eel,rare,120,35,21,36,124,disruptor,Chain Lightning,chain_damage,/assets/items/fish_electric_eel.svg
+fish_swordfish,Broadbill Swordfish,rare,125,39,20,28,124,striker,Sword Pierce,piercing_strike,/assets/items/fish_swordfish.svg
+fish_oarfish,Giant Oarfish,rare,150,30,28,29,124,tank,Tail Sweep,multi_target,/assets/items/fish_oarfish.svg
+fish_coelacanth,Primeval Coelacanth,rare,150,30,28,29,124,tank,Ancient Endurance,self_shield,/assets/items/fish_coelacanth.svg
+fish_ghost_carp,Ghost Carp,rare,118,37,19,35,124,speed,Phantom Dodge,evasion,/assets/items/fish_ghost_carp.svg
+fish_viperfish,Abyssal Viperfish,rare,125,39,20,28,124,striker,Venom Bite,damage_over_time,/assets/items/fish_viperfish.svg
+fish_lionfish,Ornate Lionfish,rare,135,32,27,29,124,disruptor,Poison Spines,retaliation_poison,/assets/items/fish_lionfish.svg
+fish_arowana,Dragon Arowana,rare,138,36,20,29,122,striker,Dragon Burst,single_strike,/assets/items/fish_arowana.svg
+fish_moonfish,Radiant Opah,rare,138,33,25,30,124,support,Thermal Recovery,self_heal,/assets/items/fish_moonfish.svg
+fish_abyssal_angler,Abyssal Angler,epic,140,34,28,31,130,disruptor,Lure Trap,slow_debuff,/assets/items/fish_abyssal_angler.svg
+fish_crimson_manta,Crimson Manta Ray,epic,143,35,26,32,131,support,Team Shield,team_shield,/assets/items/fish_crimson_manta.svg
+fish_crystal_tetra,Prismatic Tetra,epic,125,37,22,38,131,speed,Prism Beam,piercing_strike,/assets/items/fish_crystal_tetra.svg
+fish_frost_pike,Glacier Pike,epic,130,41,21,30,130,striker,Freeze Strike,slow_debuff,/assets/items/fish_frost_pike.svg
+fish_magma_guppy,Magma Guppy,epic,130,41,21,30,130,striker,Lava Burst,damage_over_time,/assets/items/fish_magma_guppy.svg
+fish_phantom_ray,Phantom Ghost Ray,epic,123,39,20,37,131,speed,Phase Shift,evasion,/assets/items/fish_phantom_ray.svg
+fish_solar_salmon,Solaris Salmon,epic,143,38,21,31,128,striker,Solar Charge,single_strike,/assets/items/fish_solar_salmon.svg
+fish_storm_barracuda,Tempest Barracuda,epic,125,37,22,38,131,speed,Thunderstorm,multi_target,/assets/items/fish_storm_barracuda.svg
+fish_obsidian_gar,Obsidian Gar,epic,155,32,29,31,131,tank,Reflect Armour,reflect_shield,/assets/items/fish_obsidian_gar.svg
+fish_emerald_hydra_fish,Verdant Hydra Bass,epic,143,38,21,31,128,striker,Hydra Multi-Strike,multi_hit,/assets/items/fish_emerald_hydra_fish.svg
+fish_void_angler,Void Angler,legendary,145,36,29,33,137,disruptor,Void Drain,life_drain,/assets/items/fish_void_angler.svg
+fish_celestial_leviathan_pup,Celestial Leviathan,legendary,160,34,30,33,137,tank,Tidal Slam,multi_target,/assets/items/fish_celestial_leviathan_pup.svg
+fish_astral_sturgeon,Starlight Sturgeon,legendary,148,37,27,34,137,support,Cosmic Barrier,team_shield,/assets/items/fish_astral_sturgeon.svg
+fish_phoenix_koi,Phoenix Koi,legendary,148,37,27,34,137,support,Phoenix Revival,self_revive,/assets/items/fish_phoenix_koi.svg
+fish_chrono_perch,Chrono Perch,legendary,128,41,21,39,137,speed,Time Distortion,slow_debuff,/assets/items/fish_chrono_perch.svg
+fish_acrone_crimson_kraken,Acrone Crimson Kraken,mythic,153,42,23,35,142,striker,Kraken Domination,multi_target,/assets/items/fish_acrone_crimson_kraken.svg
+fish_elder_world_whale,Elder Tidal Behemoth,mythic,165,36,31,35,144,tank,Worldbreaker Tide,multi_target,/assets/items/fish_elder_world_whale.svg
+fish_cosmic_hyperion,Hyperion Sun Fish,mythic,140,45,23,34,143,striker,Solar Apocalypse,piercing_strike,/assets/items/fish_cosmic_hyperion.svg

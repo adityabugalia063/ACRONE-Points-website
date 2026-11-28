@@ -221,6 +221,146 @@ export const SCHEMA_STATEMENTS = [
     active INTEGER NOT NULL DEFAULT 1,
     sort_order INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
+  );`,
+
+  // 16. Fish Fight Combat Catalog Configuration (Authoritative Combat Stats & Abilities)
+  `CREATE TABLE IF NOT EXISTS fish_combat_config (
+    item_id TEXT PRIMARY KEY REFERENCES catalog_items(id) ON DELETE CASCADE,
+    hp INTEGER NOT NULL CHECK(hp > 0),
+    attack INTEGER NOT NULL CHECK(attack > 0),
+    defence INTEGER NOT NULL CHECK(defence >= 0),
+    speed INTEGER NOT NULL CHECK(speed > 0),
+    role TEXT NOT NULL DEFAULT 'balanced',
+    base_power INTEGER NOT NULL CHECK(base_power > 0),
+    ability_id TEXT NOT NULL,
+    ability_name TEXT NOT NULL,
+    ability_effect_type TEXT NOT NULL,
+    ability_category TEXT NOT NULL,
+    ability_description TEXT NOT NULL DEFAULT '',
+    ability_json TEXT NOT NULL DEFAULT '{}',
+    visual_design_hint TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  );`,
+
+  // 17. Fish Fight Combo Definitions (2-Fish Dual Synergies)
+  `CREATE TABLE IF NOT EXISTS fish_fight_combos (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    required_fish_json TEXT NOT NULL,
+    description TEXT NOT NULL,
+    effect_json TEXT NOT NULL,
+    activation_condition TEXT NOT NULL,
+    priority INTEGER NOT NULL DEFAULT 10,
+    active INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL
+  );`,
+
+  // 18. Fish Fight Challenges (P2P Friend Challenges)
+  `CREATE TABLE IF NOT EXISTS fish_fight_challenges (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    challenger_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    target_player_id TEXT REFERENCES players(id) ON DELETE SET NULL,
+    stake_amount INTEGER NOT NULL DEFAULT 0 CHECK(stake_amount >= 0),
+    status TEXT NOT NULL CHECK(status IN ('pending', 'accepted', 'expired', 'cancelled', 'completed')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    accepted_at INTEGER,
+    accepted_by_id TEXT REFERENCES players(id)
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_ff_challenges_token ON fish_fight_challenges(token_hash);`,
+  `CREATE INDEX IF NOT EXISTS idx_ff_challenges_status ON fish_fight_challenges(status, expires_at);`,
+
+  // 19. Fish Fight Matches (Authoritative Match State Machine)
+  `CREATE TABLE IF NOT EXISTS fish_fight_matches (
+    id TEXT PRIMARY KEY,
+    challenge_id TEXT REFERENCES fish_fight_challenges(id),
+    player1_id TEXT NOT NULL REFERENCES players(id),
+    player2_id TEXT NOT NULL REFERENCES players(id),
+    status TEXT NOT NULL CHECK(status IN ('preparing', 'locked', 'simulating', 'completed', 'forfeit', 'aborted')),
+    result TEXT CHECK(result IN ('p1_win', 'p2_win', 'draw', 'p1_forfeit', 'p2_forfeit', 'aborted')),
+    winner_id TEXT REFERENCES players(id),
+    p1_castle_level INTEGER NOT NULL DEFAULT 0,
+    p1_castle_image TEXT NOT NULL DEFAULT '',
+    p1_castle_aura REAL NOT NULL DEFAULT 0.0,
+    p2_castle_level INTEGER NOT NULL DEFAULT 0,
+    p2_castle_image TEXT NOT NULL DEFAULT '',
+    p2_castle_aura REAL NOT NULL DEFAULT 0.0,
+    p1_formation TEXT NOT NULL DEFAULT 'balanced',
+    p1_tactic TEXT NOT NULL DEFAULT 'balanced',
+    p2_formation TEXT NOT NULL DEFAULT 'balanced',
+    p2_tactic TEXT NOT NULL DEFAULT 'balanced',
+    p1_locked INTEGER NOT NULL DEFAULT 0,
+    p2_locked INTEGER NOT NULL DEFAULT 0,
+    seed INTEGER NOT NULL,
+    total_rounds INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    prep_expires_at INTEGER NOT NULL,
+    started_at INTEGER,
+    completed_at INTEGER
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_ff_matches_status ON fish_fight_matches(status);`,
+  `CREATE INDEX IF NOT EXISTS idx_ff_matches_players ON fish_fight_matches(player1_id, player2_id);`,
+
+  // 20. Fish Fight Team Slots (Per-match 5v5 Fish Lineup Snapshots)
+  `CREATE TABLE IF NOT EXISTS fish_fight_team_slots (
+    match_id TEXT NOT NULL REFERENCES fish_fight_matches(id) ON DELETE CASCADE,
+    player_id TEXT NOT NULL REFERENCES players(id),
+    slot_number INTEGER NOT NULL CHECK(slot_number BETWEEN 1 AND 5),
+    item_id TEXT NOT NULL REFERENCES catalog_items(id),
+    row TEXT NOT NULL CHECK(row IN ('front', 'back')),
+    position_index INTEGER NOT NULL,
+    current_hp INTEGER NOT NULL,
+    max_hp INTEGER NOT NULL,
+    attack INTEGER NOT NULL,
+    defence INTEGER NOT NULL,
+    speed INTEGER NOT NULL,
+    ability_id TEXT NOT NULL,
+    PRIMARY KEY (match_id, player_id, slot_number)
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_ff_team_slots ON fish_fight_team_slots(match_id, player_id);`,
+
+  // 21. Fish Fight Inventory Reservations (Locking Selected Fish Quantities)
+  `CREATE TABLE IF NOT EXISTS fish_fight_inventory_reservations (
+    id TEXT PRIMARY KEY,
+    match_id TEXT NOT NULL REFERENCES fish_fight_matches(id) ON DELETE CASCADE,
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL REFERENCES catalog_items(id),
+    quantity INTEGER NOT NULL CHECK(quantity > 0),
+    status TEXT NOT NULL CHECK(status IN ('reserved', 'released')),
+    created_at INTEGER NOT NULL,
+    released_at INTEGER
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_ff_inv_res_player ON fish_fight_inventory_reservations(player_id, item_id, status);`,
+
+  // 22. Fish Fight Battle Events (Round-by-Round Playback Ledger)
+  `CREATE TABLE IF NOT EXISTS fish_fight_battle_events (
+    match_id TEXT NOT NULL REFERENCES fish_fight_matches(id) ON DELETE CASCADE,
+    round_number INTEGER NOT NULL,
+    sequence_order INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (match_id, round_number, sequence_order)
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_ff_events_match ON fish_fight_battle_events(match_id, round_number, sequence_order);`,
+
+  // 23. Fish Fight Materialized Player Profiles & Standings
+  `CREATE TABLE IF NOT EXISTS fish_fight_profiles (
+    player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    total_matches INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    losses INTEGER NOT NULL DEFAULT 0,
+    draws INTEGER NOT NULL DEFAULT 0,
+    forfeits INTEGER NOT NULL DEFAULT 0,
+    current_streak INTEGER NOT NULL DEFAULT 0,
+    longest_streak INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
   );`
 ];
 

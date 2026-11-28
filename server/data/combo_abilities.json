@@ -1,0 +1,123 @@
+{
+  "schemaVersion": "1.0.0",
+  "rules": {
+    "maxComboActivationsPerTeamPerRound": 1,
+    "eachComboUsesPerMatch": 1,
+    "participantsMustBeAlive": true,
+    "participantActionCost": "one action each in activation round",
+    "ifParticipantAlreadyActed": "combo is deferred to the next round if still eligible",
+    "selectionWhenSeveralEligible": "lowest numeric priority first; deterministic"
+  },
+  "combos": [
+    {
+      "id": "electric_ambush",
+      "name": "Electric Ambush",
+      "requiredFish": [
+        "fish_electric_eel",
+        "fish_ghost_carp"
+      ],
+      "description": "Surge Eel charges the current while Ghost Carp phases through the arc, allowing the strike to chain.",
+      "effect": {
+        "primaryDamageMultiplier": 1.05,
+        "secondaryDamageMultiplier": 0.3,
+        "secondaryTargetCount": 1,
+        "status": "none"
+      },
+      "activation": "automatic_if_both_alive_and_not_yet_acted_this_round",
+      "usesPerMatch": 1,
+      "actionCost": "Consumes the current round action of both participating fish.",
+      "priority": 10
+    },
+    {
+      "id": "phoenix_recovery",
+      "name": "Phoenix Recovery",
+      "requiredFish": [
+        "fish_phoenix_koi",
+        "fish_golden_koi"
+      ],
+      "description": "Phoenix Koi radiates restorative energy while Golden Koi guides the healing current.",
+      "effect": {
+        "healPercentOfMaxHpPerLivingAlly": 5,
+        "target": "all_living_allies"
+      },
+      "activation": "automatic_when_any_ally_below_70_percent_hp_and_both_fish_alive",
+      "usesPerMatch": 1,
+      "actionCost": "Consumes the current round action of both participating fish.",
+      "priority": 20
+    },
+    {
+      "id": "crimson_storm",
+      "name": "Crimson Storm",
+      "requiredFish": [
+        "fish_crimson_manta",
+        "fish_storm_barracuda"
+      ],
+      "description": "Manta wings channel a pressure wave and Tempest Barracuda electrifies it.",
+      "effect": {
+        "damageMultiplierPerEnemy": 0.62,
+        "target": "all_legal_enemies",
+        "status": "none"
+      },
+      "activation": "automatic_if_both_alive_and_at_least_two_enemies_alive",
+      "usesPerMatch": 1,
+      "actionCost": "Consumes the current round action of both participating fish.",
+      "priority": 30
+    },
+    {
+      "id": "ancient_fortress",
+      "name": "Ancient Fortress",
+      "requiredFish": [
+        "fish_lake_sturgeon",
+        "fish_coelacanth"
+      ],
+      "description": "The two ancient armored fish create a protective tidal barrier.",
+      "effect": {
+        "shieldPercentOfMaxHpPerAlly": 7,
+        "target": "all_living_allies",
+        "durationRounds": 1
+      },
+      "activation": "automatic_when_any_ally_below_75_percent_hp_and_both_fish_alive",
+      "usesPerMatch": 1,
+      "actionCost": "Consumes the current round action of both participating fish.",
+      "priority": 40
+    },
+    {
+      "id": "dragon_fury",
+      "name": "Dragon Fury",
+      "requiredFish": [
+        "fish_arowana",
+        "fish_acrone_crimson_kraken"
+      ],
+      "description": "Dragon Arowana dives through a kraken-guided current for a concentrated strike.",
+      "effect": {
+        "primaryDamageMultiplier": 1.18,
+        "target": "weakest_legal_front_enemy",
+        "bonusBurnPercentTargetMaxHp": 2,
+        "burnTicks": 1
+      },
+      "activation": "automatic_if_both_alive_and_target_is_legal",
+      "usesPerMatch": 1,
+      "actionCost": "Consumes the current round action of both participating fish.",
+      "priority": 50
+    },
+    {
+      "id": "frozen_abyss",
+      "name": "Frozen Abyss",
+      "requiredFish": [
+        "fish_frost_pike",
+        "fish_abyssal_angler"
+      ],
+      "description": "Glacier Pike freezes a current while Abyssal Angler traps the affected targets.",
+      "effect": {
+        "target": "two_fastest_living_enemies",
+        "speedReductionPercent": 10,
+        "durationRounds": 1,
+        "damageMultiplier": 0.45
+      },
+      "activation": "automatic_if_both_alive_and_at_least_two_enemies_alive",
+      "usesPerMatch": 1,
+      "actionCost": "Consumes the current round action of both participating fish.",
+      "priority": 60
+    }
+  ]
+}

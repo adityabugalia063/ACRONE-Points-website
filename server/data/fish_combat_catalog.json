@@ -1,0 +1,1614 @@
+{
+  "schemaVersion": "1.0.0",
+  "title": "GOTI Fish Fight Combat Catalogue",
+  "sourceRepository": "https://github.com/adityabugalia063/ACRONE-Points-website",
+  "sourceCatalogue": "server/db/seed.js FISH_ITEMS",
+  "count": 60,
+  "basePowerFormula": "round(0.15*HP + 1.5*ATK + 1.2*DEF + 0.8*SPD)",
+  "notes": [
+    "Combat stats and abilities are NEW proposed game data; they are not currently stored in the source repository.",
+    "Existing base_sale_value is a collection sale value and must never be reused as combat power.",
+    "Existing SVG item artwork is referenced by path and must be preserved.",
+    "Duplicate copies have identical stats; inventory quantity determines how many slots can be selected."
+  ],
+  "raritySummary": {
+    "common": {
+      "count": 15,
+      "minBasePower": 109,
+      "maxBasePower": 112,
+      "averageBasePower": 111.5
+    },
+    "uncommon": {
+      "count": 15,
+      "minBasePower": 115,
+      "maxBasePower": 118,
+      "averageBasePower": 117.1
+    },
+    "rare": {
+      "count": 12,
+      "minBasePower": 122,
+      "maxBasePower": 124,
+      "averageBasePower": 123.7
+    },
+    "epic": {
+      "count": 10,
+      "minBasePower": 128,
+      "maxBasePower": 131,
+      "averageBasePower": 130.1
+    },
+    "legendary": {
+      "count": 5,
+      "minBasePower": 137,
+      "maxBasePower": 137,
+      "averageBasePower": 137.0
+    },
+    "mythic": {
+      "count": 3,
+      "minBasePower": 142,
+      "maxBasePower": 144,
+      "averageBasePower": 143.0
+    }
+  },
+  "fish": [
+    {
+      "itemId": "fish_common_sardine",
+      "name": "Common Sardine",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_common_sardine.svg",
+      "baseStats": {
+        "hp": 110,
+        "attack": 31,
+        "defence": 18,
+        "speed": 34
+      },
+      "basePower": 112,
+      "role": "speed",
+      "specialAbility": {
+        "id": "quick_dash",
+        "name": "Quick Dash",
+        "effectType": "speed_burst",
+        "category": "Speed / attack",
+        "proposedEffect": "Make a fast 0.90x strike; grant its own team a small +8% speed bonus for the next round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "sleek silver-blue schooling fish with a compact body and reflective scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_pond_perch",
+      "name": "Pond Perch",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_pond_perch.svg",
+      "baseStats": {
+        "hp": 120,
+        "attack": 30,
+        "defence": 20,
+        "speed": 30
+      },
+      "basePower": 111,
+      "role": "balanced",
+      "specialAbility": {
+        "id": "steady_strike",
+        "name": "Steady Strike",
+        "effectType": "single_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.15x normal attack damage to the current legal target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "olive freshwater perch with dark vertical bands and sturdy fins",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_stream_minnow",
+      "name": "Stream Minnow",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_stream_minnow.svg",
+      "baseStats": {
+        "hp": 110,
+        "attack": 31,
+        "defence": 18,
+        "speed": 34
+      },
+      "basePower": 112,
+      "role": "speed",
+      "specialAbility": {
+        "id": "evasion",
+        "name": "Evasion",
+        "effectType": "evasion",
+        "category": "Defence",
+        "proposedEffect": "Reduce the next incoming hit by 25%; then the effect ends.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "tiny streamlined freshwater minnow with bright silver sides",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_mud_carp",
+      "name": "Mud Carp",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_mud_carp.svg",
+      "baseStats": {
+        "hp": 140,
+        "attack": 26,
+        "defence": 25,
+        "speed": 27
+      },
+      "basePower": 112,
+      "role": "tank",
+      "specialAbility": {
+        "id": "mud_shield",
+        "name": "Mud Shield",
+        "effectType": "self_shield",
+        "category": "Shield",
+        "proposedEffect": "Gain a shield equal to 10% of this fish maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "hardy broad-bodied brown carp with earthy mottled scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_bluegill",
+      "name": "Bluegill",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_bluegill.svg",
+      "baseStats": {
+        "hp": 128,
+        "attack": 29,
+        "defence": 22,
+        "speed": 28
+      },
+      "basePower": 112,
+      "role": "tank",
+      "specialAbility": {
+        "id": "fin_guard",
+        "name": "Fin Guard",
+        "effectType": "ally_shield",
+        "category": "Support",
+        "proposedEffect": "Shield the lowest-HP living ally for 8% of that ally maximum HP.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "round freshwater sunfish with blue cheek markings and fan-like fins",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_river_chub",
+      "name": "River Chub",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_river_chub.svg",
+      "baseStats": {
+        "hp": 128,
+        "attack": 32,
+        "defence": 17,
+        "speed": 27
+      },
+      "basePower": 109,
+      "role": "striker",
+      "specialAbility": {
+        "id": "heavy_bite",
+        "name": "Heavy Bite",
+        "effectType": "single_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.15x normal attack damage to a front-row target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "stout river fish with a broad jaw and dark olive back",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_sand_goby",
+      "name": "Sand Goby",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_sand_goby.svg",
+      "baseStats": {
+        "hp": 125,
+        "attack": 28,
+        "defence": 24,
+        "speed": 27
+      },
+      "basePower": 111,
+      "role": "disruptor",
+      "specialAbility": {
+        "id": "camouflage",
+        "name": "Camouflage",
+        "effectType": "evasion",
+        "category": "Defence",
+        "proposedEffect": "Reduce the next incoming hit by 25%; cannot make the fish untargetable.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "small sand-colored bottom-dweller with speckled camouflage",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_brook_trout",
+      "name": "Brook Trout",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_brook_trout.svg",
+      "baseStats": {
+        "hp": 115,
+        "attack": 35,
+        "defence": 17,
+        "speed": 26
+      },
+      "basePower": 111,
+      "role": "striker",
+      "specialAbility": {
+        "id": "precision_strike",
+        "name": "Precision Strike",
+        "effectType": "execute_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.10x damage; prioritize the lowest-current-HP legal front-row target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "speckled mountain trout with a dark green back and orange spots",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_spotted_crappie",
+      "name": "Spotted Crappie",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_spotted_crappie.svg",
+      "baseStats": {
+        "hp": 110,
+        "attack": 31,
+        "defence": 18,
+        "speed": 34
+      },
+      "basePower": 112,
+      "role": "speed",
+      "specialAbility": {
+        "id": "multi_hit",
+        "name": "Multi Hit",
+        "effectType": "multi_hit",
+        "category": "Multi-hit damage",
+        "proposedEffect": "Strike the same target twice for 0.60x damage each; total damage is capped by normal damage budget.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "silvery deep-bodied fish with dark mottled spots",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_channel_catfish",
+      "name": "Channel Catfish",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_channel_catfish.svg",
+      "baseStats": {
+        "hp": 140,
+        "attack": 26,
+        "defence": 25,
+        "speed": 27
+      },
+      "basePower": 112,
+      "role": "tank",
+      "specialAbility": {
+        "id": "stun_whiskers",
+        "name": "Stun Whiskers",
+        "effectType": "slow_debuff",
+        "category": "Control",
+        "proposedEffect": "Deal 0.90x damage and reduce target SPD by 12% for the next round; never skips a full turn.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "whiskered catfish with broad head, barbels and dark slate skin",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_striped_mullet",
+      "name": "Striped Mullet",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_striped_mullet.svg",
+      "baseStats": {
+        "hp": 110,
+        "attack": 31,
+        "defence": 18,
+        "speed": 34
+      },
+      "basePower": 112,
+      "role": "speed",
+      "specialAbility": {
+        "id": "rapid_dash",
+        "name": "Rapid Dash",
+        "effectType": "speed_burst",
+        "category": "Speed / attack",
+        "proposedEffect": "Deal 0.90x damage and act earlier next round through a temporary 8% SPD boost.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "slender coastal fish with horizontal silver stripes",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_herring",
+      "name": "Silver Herring",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_herring.svg",
+      "baseStats": {
+        "hp": 128,
+        "attack": 29,
+        "defence": 22,
+        "speed": 28
+      },
+      "basePower": 112,
+      "role": "support",
+      "specialAbility": {
+        "id": "schooling_current",
+        "name": "Schooling Current",
+        "effectType": "team_buff",
+        "category": "Team support",
+        "proposedEffect": "Give all living allies a 5% SPD boost for the next round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "bright silver schooling fish with reflective scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_anchovy",
+      "name": "Ocean Anchovy",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_anchovy.svg",
+      "baseStats": {
+        "hp": 108,
+        "attack": 33,
+        "defence": 16,
+        "speed": 33
+      },
+      "basePower": 111,
+      "role": "speed",
+      "specialAbility": {
+        "id": "swift_bite",
+        "name": "Swift Bite",
+        "effectType": "single_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.10x normal attack damage.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "very small narrow ocean fish with a luminous silver belly",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_bullhead",
+      "name": "Yellow Bullhead",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_bullhead.svg",
+      "baseStats": {
+        "hp": 140,
+        "attack": 26,
+        "defence": 25,
+        "speed": 27
+      },
+      "basePower": 112,
+      "role": "tank",
+      "specialAbility": {
+        "id": "iron_skin",
+        "name": "Iron Skin",
+        "effectType": "self_shield",
+        "category": "Shield",
+        "proposedEffect": "Gain a shield equal to 10% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "yellow-brown bullhead catfish with broad head and short barbels",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_sunfish",
+      "name": "Pumpkinseed Sunfish",
+      "rarity": "common",
+      "existingImagePath": "/assets/items/fish_sunfish.svg",
+      "baseStats": {
+        "hp": 128,
+        "attack": 29,
+        "defence": 22,
+        "speed": 28
+      },
+      "basePower": 112,
+      "role": "support",
+      "specialAbility": {
+        "id": "solar_guard",
+        "name": "Solar Guard",
+        "effectType": "team_shield",
+        "category": "Team support",
+        "proposedEffect": "Grant each living ally a shield equal to 5% of their maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "vivid pumpkinseed sunfish with turquoise and orange cheek markings",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_rainbow_trout",
+      "name": "Rainbow Trout",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_rainbow_trout.svg",
+      "baseStats": {
+        "hp": 120,
+        "attack": 37,
+        "defence": 19,
+        "speed": 26
+      },
+      "basePower": 117,
+      "role": "striker",
+      "specialAbility": {
+        "id": "rainbow_burst",
+        "name": "Rainbow Burst",
+        "effectType": "single_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.20x damage to one legal target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "athletic trout with a brilliant iridescent pink side stripe",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_largemouth_bass",
+      "name": "Largemouth Bass",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_largemouth_bass.svg",
+      "baseStats": {
+        "hp": 133,
+        "attack": 34,
+        "defence": 19,
+        "speed": 27
+      },
+      "basePower": 115,
+      "role": "striker",
+      "specialAbility": {
+        "id": "ambush_bite",
+        "name": "Ambush Bite",
+        "effectType": "execute_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.20x damage and prioritize the weakest legal front-row target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "green predatory bass with a large mouth and dark lateral stripe",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_walleye",
+      "name": "Golden Walleye",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_walleye.svg",
+      "baseStats": {
+        "hp": 113,
+        "attack": 35,
+        "defence": 18,
+        "speed": 33
+      },
+      "basePower": 117,
+      "role": "speed",
+      "specialAbility": {
+        "id": "critical_vision",
+        "name": "Critical Vision",
+        "effectType": "execute_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.15x damage and prioritize the lowest-HP legal target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "golden olive walleye with large reflective eyes",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_atlantic_cod",
+      "name": "Atlantic Cod",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_atlantic_cod.svg",
+      "baseStats": {
+        "hp": 145,
+        "attack": 28,
+        "defence": 27,
+        "speed": 27
+      },
+      "basePower": 118,
+      "role": "tank",
+      "specialAbility": {
+        "id": "cold_armour",
+        "name": "Cold Armour",
+        "effectType": "self_shield",
+        "category": "Shield",
+        "proposedEffect": "Gain a shield equal to 12% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "heavy coldwater cod with mottled grey-green scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_spotted_flounder",
+      "name": "Spotted Flounder",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_spotted_flounder.svg",
+      "baseStats": {
+        "hp": 130,
+        "attack": 30,
+        "defence": 26,
+        "speed": 27
+      },
+      "basePower": 117,
+      "role": "tank",
+      "specialAbility": {
+        "id": "deep_camouflage",
+        "name": "Deep Camouflage",
+        "effectType": "evasion",
+        "category": "Defence",
+        "proposedEffect": "Reduce the next incoming hit by 25%; normal target rules still apply.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "flat oval flounder with spotted sandy upper side and both eyes on top",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_king_mackerel",
+      "name": "King Mackerel",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_king_mackerel.svg",
+      "baseStats": {
+        "hp": 115,
+        "attack": 33,
+        "defence": 20,
+        "speed": 34
+      },
+      "basePower": 118,
+      "role": "speed",
+      "specialAbility": {
+        "id": "turbo_rush",
+        "name": "Turbo Rush",
+        "effectType": "speed_burst",
+        "category": "Speed / attack",
+        "proposedEffect": "Deal 1.00x damage and gain 12% SPD for the next round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "torpedo-shaped mackerel with sharp profile and metallic blue back",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_lake_sturgeon",
+      "name": "River Sturgeon",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_lake_sturgeon.svg",
+      "baseStats": {
+        "hp": 145,
+        "attack": 28,
+        "defence": 27,
+        "speed": 27
+      },
+      "basePower": 118,
+      "role": "tank",
+      "specialAbility": {
+        "id": "ancient_armour",
+        "name": "Ancient Armour",
+        "effectType": "self_shield",
+        "category": "Shield",
+        "proposedEffect": "Gain a shield equal to 12% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "ancient sturgeon with rows of hard bony scutes and pointed snout",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_red_snapper",
+      "name": "Crimson Snapper",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_red_snapper.svg",
+      "baseStats": {
+        "hp": 120,
+        "attack": 37,
+        "defence": 19,
+        "speed": 26
+      },
+      "basePower": 117,
+      "role": "striker",
+      "specialAbility": {
+        "id": "bleeding_strike",
+        "name": "Bleeding Strike",
+        "effectType": "damage_over_time",
+        "category": "Damage over time",
+        "proposedEffect": "Deal 0.90x direct damage and 2% target maximum HP at the end of the next two rounds.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "deep-bodied crimson reef snapper with sharp fins",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_tiger_muskie",
+      "name": "Tiger Muskie",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_tiger_muskie.svg",
+      "baseStats": {
+        "hp": 133,
+        "attack": 34,
+        "defence": 19,
+        "speed": 27
+      },
+      "basePower": 115,
+      "role": "striker",
+      "specialAbility": {
+        "id": "predator_bite",
+        "name": "Predator Bite",
+        "effectType": "execute_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.20x damage to the lowest-current-HP legal front-row target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "long muskie predator with tiger-like vertical bars",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_mahi_mahi",
+      "name": "Dorado Mahi",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_mahi_mahi.svg",
+      "baseStats": {
+        "hp": 115,
+        "attack": 33,
+        "defence": 20,
+        "speed": 34
+      },
+      "basePower": 118,
+      "role": "speed",
+      "specialAbility": {
+        "id": "speed_current",
+        "name": "Speed Current",
+        "effectType": "team_buff",
+        "category": "Team support",
+        "proposedEffect": "Give living allies a 5% SPD boost for the next round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "sleek mahi mahi with neon yellow and emerald blue-green scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_halibut",
+      "name": "Pacific Halibut",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_halibut.svg",
+      "baseStats": {
+        "hp": 145,
+        "attack": 28,
+        "defence": 27,
+        "speed": 27
+      },
+      "basePower": 118,
+      "role": "tank",
+      "specialAbility": {
+        "id": "heavy_guard",
+        "name": "Heavy Guard",
+        "effectType": "self_shield",
+        "category": "Shield",
+        "proposedEffect": "Gain a shield equal to 12% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "large flatfish with broad diamond body and mottled seabed camouflage",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_sea_bass",
+      "name": "Black Sea Bass",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_sea_bass.svg",
+      "baseStats": {
+        "hp": 130,
+        "attack": 30,
+        "defence": 26,
+        "speed": 27
+      },
+      "basePower": 117,
+      "role": "tank",
+      "specialAbility": {
+        "id": "reef_shield",
+        "name": "Reef Shield",
+        "effectType": "team_shield",
+        "category": "Team support",
+        "proposedEffect": "Grant each living ally a shield equal to 6% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "dark indigo sea bass with a robust body and reef markings",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_arctic_char",
+      "name": "Arctic Char",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_arctic_char.svg",
+      "baseStats": {
+        "hp": 130,
+        "attack": 30,
+        "defence": 26,
+        "speed": 27
+      },
+      "basePower": 117,
+      "role": "disruptor",
+      "specialAbility": {
+        "id": "frost_slow",
+        "name": "Frost Slow",
+        "effectType": "slow_debuff",
+        "category": "Control",
+        "proposedEffect": "Deal 0.95x damage and reduce target SPD by 15% for the next round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "coldwater char with pale silver scales and fiery orange belly",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_barramundi",
+      "name": "Barramundi",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_barramundi.svg",
+      "baseStats": {
+        "hp": 120,
+        "attack": 37,
+        "defence": 19,
+        "speed": 26
+      },
+      "basePower": 117,
+      "role": "striker",
+      "specialAbility": {
+        "id": "leap_attack",
+        "name": "Leap Attack",
+        "effectType": "backline_strike",
+        "category": "Piercing damage",
+        "proposedEffect": "Deal 1.10x damage to a back-row target, ignoring front-row protection.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "large silver barramundi with powerful body and broad mouth",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_cutthroat_trout",
+      "name": "Cutthroat Trout",
+      "rarity": "uncommon",
+      "existingImagePath": "/assets/items/fish_cutthroat_trout.svg",
+      "baseStats": {
+        "hp": 125,
+        "attack": 32,
+        "defence": 22,
+        "speed": 30
+      },
+      "basePower": 117,
+      "role": "balanced",
+      "specialAbility": {
+        "id": "crimson_slash",
+        "name": "Crimson Slash",
+        "effectType": "bleed_strike",
+        "category": "Damage over time",
+        "proposedEffect": "Deal 1.00x damage and apply 2% max-HP bleed for one subsequent round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "trout with distinctive crimson throat slash markings",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_golden_koi",
+      "name": "Golden Koi",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_golden_koi.svg",
+      "baseStats": {
+        "hp": 138,
+        "attack": 33,
+        "defence": 25,
+        "speed": 30
+      },
+      "basePower": 124,
+      "role": "support",
+      "specialAbility": {
+        "id": "healing_wave",
+        "name": "Healing Wave",
+        "effectType": "team_heal",
+        "category": "Healing",
+        "proposedEffect": "Restore 6% of maximum HP to each living ally; cannot exceed their maximum HP.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "elegant golden koi with flowing fins and luminous scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_sailfish",
+      "name": "Cobalt Sailfish",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_sailfish.svg",
+      "baseStats": {
+        "hp": 120,
+        "attack": 35,
+        "defence": 21,
+        "speed": 36
+      },
+      "basePower": 124,
+      "role": "speed",
+      "specialAbility": {
+        "id": "piercing_dash",
+        "name": "Piercing Dash",
+        "effectType": "backline_strike",
+        "category": "Piercing damage",
+        "proposedEffect": "Deal 1.15x damage to a back-row target, bypassing front-row targeting.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "fast cobalt sailfish with tall sail-like dorsal fin and long bill",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_yellowfin_tuna",
+      "name": "Yellowfin Tuna",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_yellowfin_tuna.svg",
+      "baseStats": {
+        "hp": 138,
+        "attack": 36,
+        "defence": 20,
+        "speed": 29
+      },
+      "basePower": 122,
+      "role": "striker",
+      "specialAbility": {
+        "id": "power_charge",
+        "name": "Power Charge",
+        "effectType": "single_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.25x damage to one legal target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "muscular ocean tuna with bright yellow finlets",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_electric_eel",
+      "name": "Surge Eel",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_electric_eel.svg",
+      "baseStats": {
+        "hp": 120,
+        "attack": 35,
+        "defence": 21,
+        "speed": 36
+      },
+      "basePower": 124,
+      "role": "disruptor",
+      "specialAbility": {
+        "id": "chain_lightning",
+        "name": "Chain Lightning",
+        "effectType": "chain_damage",
+        "category": "Multi-target damage",
+        "proposedEffect": "Deal 1.00x damage to the primary target and 0.35x to one additional legal target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "long electric eel with cyan bioluminescent lines and crackling aura",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_swordfish",
+      "name": "Broadbill Swordfish",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_swordfish.svg",
+      "baseStats": {
+        "hp": 125,
+        "attack": 39,
+        "defence": 20,
+        "speed": 28
+      },
+      "basePower": 124,
+      "role": "striker",
+      "specialAbility": {
+        "id": "sword_pierce",
+        "name": "Sword Pierce",
+        "effectType": "piercing_strike",
+        "category": "Piercing damage",
+        "proposedEffect": "Deal 1.20x damage and ignore 20% of target effective DEF.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "powerful swordfish with long pointed bill and streamlined body",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_oarfish",
+      "name": "Giant Oarfish",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_oarfish.svg",
+      "baseStats": {
+        "hp": 150,
+        "attack": 30,
+        "defence": 28,
+        "speed": 29
+      },
+      "basePower": 124,
+      "role": "tank",
+      "specialAbility": {
+        "id": "tail_sweep",
+        "name": "Tail Sweep",
+        "effectType": "multi_target",
+        "category": "Area damage",
+        "proposedEffect": "Deal 0.75x damage to up to two legal front-row enemies.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "long ribbon-like deep-sea oarfish with flowing red dorsal crest",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_coelacanth",
+      "name": "Primeval Coelacanth",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_coelacanth.svg",
+      "baseStats": {
+        "hp": 150,
+        "attack": 30,
+        "defence": 28,
+        "speed": 29
+      },
+      "basePower": 124,
+      "role": "tank",
+      "specialAbility": {
+        "id": "ancient_endurance",
+        "name": "Ancient Endurance",
+        "effectType": "self_shield",
+        "category": "Shield",
+        "proposedEffect": "Gain a shield equal to 14% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "prehistoric coelacanth with lobed fins and armored blue scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_ghost_carp",
+      "name": "Ghost Carp",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_ghost_carp.svg",
+      "baseStats": {
+        "hp": 118,
+        "attack": 37,
+        "defence": 19,
+        "speed": 35
+      },
+      "basePower": 124,
+      "role": "speed",
+      "specialAbility": {
+        "id": "phantom_dodge",
+        "name": "Phantom Dodge",
+        "effectType": "evasion",
+        "category": "Defence",
+        "proposedEffect": "Reduce the next incoming hit by 30%; normal target rules still apply.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "pale translucent spectral carp with subtle cyan glow",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_viperfish",
+      "name": "Abyssal Viperfish",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_viperfish.svg",
+      "baseStats": {
+        "hp": 125,
+        "attack": 39,
+        "defence": 20,
+        "speed": 28
+      },
+      "basePower": 124,
+      "role": "striker",
+      "specialAbility": {
+        "id": "venom_bite",
+        "name": "Venom Bite",
+        "effectType": "damage_over_time",
+        "category": "Damage over time",
+        "proposedEffect": "Deal 0.95x direct damage and 2.5% target maximum HP for two subsequent rounds.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "deep-sea predator with oversized fangs and tiny bioluminescent lights",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_lionfish",
+      "name": "Ornate Lionfish",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_lionfish.svg",
+      "baseStats": {
+        "hp": 135,
+        "attack": 32,
+        "defence": 27,
+        "speed": 29
+      },
+      "basePower": 124,
+      "role": "disruptor",
+      "specialAbility": {
+        "id": "poison_spines",
+        "name": "Poison Spines",
+        "effectType": "retaliation_poison",
+        "category": "Defence / poison",
+        "proposedEffect": "When hit, apply 2% max-HP poison for one round; reaction does not grant an extra action.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "ornate lionfish with wide striped venomous fan fins and long spines",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_arowana",
+      "name": "Dragon Arowana",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_arowana.svg",
+      "baseStats": {
+        "hp": 138,
+        "attack": 36,
+        "defence": 20,
+        "speed": 29
+      },
+      "basePower": 122,
+      "role": "striker",
+      "specialAbility": {
+        "id": "dragon_burst",
+        "name": "Dragon Burst",
+        "effectType": "single_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.20x damage; once per match.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "regal arowana with metallic dragon-like scales and long barbels",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_moonfish",
+      "name": "Radiant Opah",
+      "rarity": "rare",
+      "existingImagePath": "/assets/items/fish_moonfish.svg",
+      "baseStats": {
+        "hp": 138,
+        "attack": 33,
+        "defence": 25,
+        "speed": 30
+      },
+      "basePower": 124,
+      "role": "support",
+      "specialAbility": {
+        "id": "thermal_recovery",
+        "name": "Thermal Recovery",
+        "effectType": "self_heal",
+        "category": "Healing",
+        "proposedEffect": "Restore 12% of own maximum HP, capped at maximum HP.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "round opah with silver-red reflective scales and warm golden glow",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_abyssal_angler",
+      "name": "Abyssal Angler",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_abyssal_angler.svg",
+      "baseStats": {
+        "hp": 140,
+        "attack": 34,
+        "defence": 28,
+        "speed": 31
+      },
+      "basePower": 130,
+      "role": "disruptor",
+      "specialAbility": {
+        "id": "lure_trap",
+        "name": "Lure Trap",
+        "effectType": "slow_debuff",
+        "category": "Control",
+        "proposedEffect": "Deal 0.90x damage and reduce target SPD by 15% for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "deep-sea anglerfish with glowing lure and dark abyssal body",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_crimson_manta",
+      "name": "Crimson Manta Ray",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_crimson_manta.svg",
+      "baseStats": {
+        "hp": 143,
+        "attack": 35,
+        "defence": 26,
+        "speed": 32
+      },
+      "basePower": 131,
+      "role": "support",
+      "specialAbility": {
+        "id": "team_shield",
+        "name": "Team Shield",
+        "effectType": "team_shield",
+        "category": "Team support",
+        "proposedEffect": "Grant each living ally a shield equal to 8% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "majestic crimson manta ray with broad wing-like pectoral fins",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_crystal_tetra",
+      "name": "Prismatic Tetra",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_crystal_tetra.svg",
+      "baseStats": {
+        "hp": 125,
+        "attack": 37,
+        "defence": 22,
+        "speed": 38
+      },
+      "basePower": 131,
+      "role": "speed",
+      "specialAbility": {
+        "id": "prism_beam",
+        "name": "Prism Beam",
+        "effectType": "piercing_strike",
+        "category": "Piercing damage",
+        "proposedEffect": "Deal 1.20x damage and ignore 15% of target effective DEF.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "small prismatic tetra with crystalline refractive fins",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_frost_pike",
+      "name": "Glacier Pike",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_frost_pike.svg",
+      "baseStats": {
+        "hp": 130,
+        "attack": 41,
+        "defence": 21,
+        "speed": 30
+      },
+      "basePower": 130,
+      "role": "striker",
+      "specialAbility": {
+        "id": "freeze_strike",
+        "name": "Freeze Strike",
+        "effectType": "slow_debuff",
+        "category": "Control",
+        "proposedEffect": "Deal 1.10x damage and reduce target SPD by 18% for the next round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "armored northern pike with icy blue scales and frost breath",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_magma_guppy",
+      "name": "Magma Guppy",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_magma_guppy.svg",
+      "baseStats": {
+        "hp": 130,
+        "attack": 41,
+        "defence": 21,
+        "speed": 30
+      },
+      "basePower": 130,
+      "role": "striker",
+      "specialAbility": {
+        "id": "lava_burst",
+        "name": "Lava Burst",
+        "effectType": "damage_over_time",
+        "category": "Damage over time",
+        "proposedEffect": "Deal 1.00x damage and apply 2.5% max-HP burn for one subsequent round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "small vivid guppy with glowing volcanic orange and red markings",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_phantom_ray",
+      "name": "Phantom Ghost Ray",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_phantom_ray.svg",
+      "baseStats": {
+        "hp": 123,
+        "attack": 39,
+        "defence": 20,
+        "speed": 37
+      },
+      "basePower": 131,
+      "role": "speed",
+      "specialAbility": {
+        "id": "phase_shift",
+        "name": "Phase Shift",
+        "effectType": "evasion",
+        "category": "Defence",
+        "proposedEffect": "Reduce the next incoming hit by 35%; cannot avoid all damage.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "semi-transparent ghost ray with spectral edges and flowing wings",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_solar_salmon",
+      "name": "Solaris Salmon",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_solar_salmon.svg",
+      "baseStats": {
+        "hp": 143,
+        "attack": 38,
+        "defence": 21,
+        "speed": 31
+      },
+      "basePower": 128,
+      "role": "striker",
+      "specialAbility": {
+        "id": "solar_charge",
+        "name": "Solar Charge",
+        "effectType": "single_strike",
+        "category": "Single-target damage",
+        "proposedEffect": "Deal 1.25x damage to one legal target.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "radiant salmon with sunlit gold fins and bright scales",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_storm_barracuda",
+      "name": "Tempest Barracuda",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_storm_barracuda.svg",
+      "baseStats": {
+        "hp": 125,
+        "attack": 37,
+        "defence": 22,
+        "speed": 38
+      },
+      "basePower": 131,
+      "role": "speed",
+      "specialAbility": {
+        "id": "thunderstorm",
+        "name": "Thunderstorm",
+        "effectType": "multi_target",
+        "category": "Area damage",
+        "proposedEffect": "Deal 0.75x damage to up to two legal enemies.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "sleek barracuda with storm-blue scales and electric arcs",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_obsidian_gar",
+      "name": "Obsidian Gar",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_obsidian_gar.svg",
+      "baseStats": {
+        "hp": 155,
+        "attack": 32,
+        "defence": 29,
+        "speed": 31
+      },
+      "basePower": 131,
+      "role": "tank",
+      "specialAbility": {
+        "id": "reflect_armour",
+        "name": "Reflect Armour",
+        "effectType": "reflect_shield",
+        "category": "Defence",
+        "proposedEffect": "Gain a 10% max-HP shield; reflect 20% of absorbed shield damage once.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "long gar with glossy obsidian armor-like scales and hard snout",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_emerald_hydra_fish",
+      "name": "Verdant Hydra Bass",
+      "rarity": "epic",
+      "existingImagePath": "/assets/items/fish_emerald_hydra_fish.svg",
+      "baseStats": {
+        "hp": 143,
+        "attack": 38,
+        "defence": 21,
+        "speed": 31
+      },
+      "basePower": 128,
+      "role": "striker",
+      "specialAbility": {
+        "id": "hydra_multi_strike",
+        "name": "Hydra Multi-Strike",
+        "effectType": "multi_hit",
+        "category": "Multi-hit damage",
+        "proposedEffect": "Strike one target three times for 0.45x each; total multiplier 1.35x.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "fantasy bass with multiple emerald fin crowns and hydra-inspired crest",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_void_angler",
+      "name": "Void Angler",
+      "rarity": "legendary",
+      "existingImagePath": "/assets/items/fish_void_angler.svg",
+      "baseStats": {
+        "hp": 145,
+        "attack": 36,
+        "defence": 29,
+        "speed": 33
+      },
+      "basePower": 137,
+      "role": "disruptor",
+      "specialAbility": {
+        "id": "void_drain",
+        "name": "Void Drain",
+        "effectType": "life_drain",
+        "category": "Damage / healing",
+        "proposedEffect": "Deal 1.10x damage and restore HP equal to 20% of damage dealt.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "abyssal anglerfish absorbing light with violet-black bioluminescence",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_celestial_leviathan_pup",
+      "name": "Celestial Leviathan",
+      "rarity": "legendary",
+      "existingImagePath": "/assets/items/fish_celestial_leviathan_pup.svg",
+      "baseStats": {
+        "hp": 160,
+        "attack": 34,
+        "defence": 30,
+        "speed": 33
+      },
+      "basePower": 137,
+      "role": "tank",
+      "specialAbility": {
+        "id": "tidal_slam",
+        "name": "Tidal Slam",
+        "effectType": "multi_target",
+        "category": "Area damage",
+        "proposedEffect": "Deal 0.90x damage to up to two legal targets.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "young celestial leviathan with whale-like body, luminous markings and fins",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_astral_sturgeon",
+      "name": "Starlight Sturgeon",
+      "rarity": "legendary",
+      "existingImagePath": "/assets/items/fish_astral_sturgeon.svg",
+      "baseStats": {
+        "hp": 148,
+        "attack": 37,
+        "defence": 27,
+        "speed": 34
+      },
+      "basePower": 137,
+      "role": "support",
+      "specialAbility": {
+        "id": "cosmic_barrier",
+        "name": "Cosmic Barrier",
+        "effectType": "team_shield",
+        "category": "Team support",
+        "proposedEffect": "Grant each living ally a shield equal to 9% of maximum HP for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "sturgeon with star-map constellations glowing across armored back plates",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_phoenix_koi",
+      "name": "Phoenix Koi",
+      "rarity": "legendary",
+      "existingImagePath": "/assets/items/fish_phoenix_koi.svg",
+      "baseStats": {
+        "hp": 148,
+        "attack": 37,
+        "defence": 27,
+        "speed": 34
+      },
+      "basePower": 137,
+      "role": "support",
+      "specialAbility": {
+        "id": "phoenix_revival",
+        "name": "Phoenix Revival",
+        "effectType": "self_revive",
+        "category": "Revival",
+        "proposedEffect": "Once per match, if this fish is knocked out, return at 12% max HP. Does not trigger if defeated by simultaneous team wipe.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "golden phoenix koi with flame-like flowing fins and ember particles",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_chrono_perch",
+      "name": "Chrono Perch",
+      "rarity": "legendary",
+      "existingImagePath": "/assets/items/fish_chrono_perch.svg",
+      "baseStats": {
+        "hp": 128,
+        "attack": 41,
+        "defence": 21,
+        "speed": 39
+      },
+      "basePower": 137,
+      "role": "speed",
+      "specialAbility": {
+        "id": "time_distortion",
+        "name": "Time Distortion",
+        "effectType": "slow_debuff",
+        "category": "Control",
+        "proposedEffect": "Deal 1.05x damage and reduce target SPD by 20% for the next round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "sleek perch surrounded by clockwork-like temporal ripples",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_acrone_crimson_kraken",
+      "name": "Acrone Crimson Kraken",
+      "rarity": "mythic",
+      "existingImagePath": "/assets/items/fish_acrone_crimson_kraken.svg",
+      "baseStats": {
+        "hp": 153,
+        "attack": 42,
+        "defence": 23,
+        "speed": 35
+      },
+      "basePower": 142,
+      "role": "striker",
+      "specialAbility": {
+        "id": "kraken_domination",
+        "name": "Kraken Domination",
+        "effectType": "multi_target",
+        "category": "Area damage",
+        "proposedEffect": "Deal 0.90x damage to up to three legal enemies using tentacle strikes.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "majestic crimson kraken with armored mantle, glowing eyes and multiple detailed tentacles",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_elder_world_whale",
+      "name": "Elder Tidal Behemoth",
+      "rarity": "mythic",
+      "existingImagePath": "/assets/items/fish_elder_world_whale.svg",
+      "baseStats": {
+        "hp": 165,
+        "attack": 36,
+        "defence": 31,
+        "speed": 35
+      },
+      "basePower": 144,
+      "role": "tank",
+      "specialAbility": {
+        "id": "worldbreaker_tide",
+        "name": "Worldbreaker Tide",
+        "effectType": "multi_target",
+        "category": "Area damage",
+        "proposedEffect": "Deal 0.85x damage to all legal front-row enemies and apply 8% SPD slow for one round.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "colossal ancient whale with continental ridges, oceanic runes and tidal aura",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    },
+    {
+      "itemId": "fish_cosmic_hyperion",
+      "name": "Hyperion Sun Fish",
+      "rarity": "mythic",
+      "existingImagePath": "/assets/items/fish_cosmic_hyperion.svg",
+      "baseStats": {
+        "hp": 140,
+        "attack": 45,
+        "defence": 23,
+        "speed": 34
+      },
+      "basePower": 143,
+      "role": "striker",
+      "specialAbility": {
+        "id": "solar_apocalypse",
+        "name": "Solar Apocalypse",
+        "effectType": "piercing_strike",
+        "category": "Piercing damage",
+        "proposedEffect": "Deal 1.35x damage to one legal target, ignoring 15% of effective DEF.",
+        "activation": "automatic_when_ready_and_condition_met",
+        "earliestRound": 2,
+        "maxUsesPerMatch": 1
+      },
+      "visualDesignHint": "mythic sunfish with radiant golden plasma fins and cosmic solar corona",
+      "duplicateRule": "Each owned quantity unit may occupy one slot; all copies of this itemId have identical stats and ability."
+    }
+  ]
+}
