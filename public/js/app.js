@@ -697,7 +697,7 @@ function renderHomePage() {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
+          <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
       </div>
     </header>
@@ -815,7 +815,7 @@ function renderProfileShell() {
             <div class="brand-icon">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             </div>
-            <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
+            <div><span class="brand-text-accent">COLLECTION</span></div>
           </a>
           <div class="header-status-badge" id="sse-indicator">
             <span class="pulse-dot"></span> Live Sync Active
@@ -1640,7 +1640,7 @@ function renderProfileNotFound(attemptedId) {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
+          <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
       </div>
     </header>
@@ -1726,7 +1726,7 @@ function renderServerError(attemptedId, message) {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
+          <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
       </div>
     </header>
@@ -1781,7 +1781,7 @@ function renderNetworkError(attemptedId, message) {
           <div class="brand-icon">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           </div>
-          <div><span class="brand-text-accent">GOTI</span> <span class="brand-text-secondary">COLLECTION</span></div>
+          <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
       </div>
     </header>
