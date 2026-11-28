@@ -19,7 +19,7 @@
   <link rel="preload" href="/assets/fonts/rajdhani-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
 
   <!-- Full Stylesheet -->
-  <link rel="stylesheet" href="/css/app.css?v=3.5">
+  <link rel="stylesheet" href="/css/app.css?v=3.6">
   <link rel="icon" type="image/svg+xml" href="/assets/badges/first_catch.svg">
 
   <!-- Immediate Route Detection in <head> for Zero-Latency Paint (<30ms LCP) -->
@@ -84,10 +84,21 @@
       0% { background-position: -200% 0; }
       100% { background-position: 200% 0; }
     }
+    @keyframes shimmerPulse {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
     .wc-skeleton {
       background: linear-gradient(90deg, rgba(25,25,35,0.75) 0%, rgba(56,189,248,0.16) 45%, rgba(14,165,233,0.22) 50%, rgba(56,189,248,0.16) 55%, rgba(25,25,35,0.75) 100%);
       background-size: 200% 100%;
       animation: wcShimmer 1.4s ease-in-out infinite;
+      border-radius: 6px;
+      display: block;
+    }
+    .skeleton-shimmer {
+      background: linear-gradient(90deg, rgba(25,25,35,0.75) 0%, rgba(216,60,83,0.12) 45%, rgba(216,60,83,0.20) 50%, rgba(216,60,83,0.12) 55%, rgba(25,25,35,0.75) 100%);
+      background-size: 200% 100%;
+      animation: shimmerPulse 1.4s ease-in-out infinite;
       border-radius: 6px;
       display: block;
     }
@@ -198,7 +209,40 @@
         </section>
 
         <!-- Stats Grid Container -->
-        <section class="stats-grid" id="stats-grid-container"></section>
+        <section class="stats-grid" id="stats-grid-container">
+          <div class="stat-card balance-stat-card">
+            <div class="stat-header">
+              <span class="stat-label">GOTI BALANCE</span>
+              <span class="stat-icon">🪙</span>
+            </div>
+            <div class="skeleton-shimmer" style="width: 100px; height: 32px; margin: 4px 0;"></div>
+            <div class="skeleton-shimmer" style="width: 70px; height: 12px;"></div>
+          </div>
+          <div class="stat-card castle-stat-card">
+            <div class="stat-header">
+              <span class="stat-label">WATER CASTLE</span>
+              <span class="stat-icon">🏰</span>
+            </div>
+            <div class="skeleton-shimmer" style="width: 90px; height: 32px; margin: 4px 0;"></div>
+            <div class="skeleton-shimmer" style="width: 110px; height: 12px;"></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-header">
+              <span class="stat-label">Fish Catalogue</span>
+              <span class="stat-icon">🎣</span>
+            </div>
+            <div class="skeleton-shimmer" style="width: 80px; height: 32px; margin: 4px 0;"></div>
+            <div class="skeleton-shimmer" style="width: 90px; height: 12px;"></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-header">
+              <span class="stat-label">Mining Minerals</span>
+              <span class="stat-icon">💎</span>
+            </div>
+            <div class="skeleton-shimmer" style="width: 80px; height: 32px; margin: 4px 0;"></div>
+            <div class="skeleton-shimmer" style="width: 90px; height: 12px;"></div>
+          </div>
+        </section>
 
         <!-- Dynamic Category Navigation Tabs -->
         <nav class="tabs-nav" id="category-tabs" style="display:none;"></nav>
@@ -210,10 +254,27 @@
         <div id="tab-content">
           <script>
             (function() {
-              if (window.location.pathname.includes('/water-castle')) {
+              var p = window.location.pathname;
+              if (p.includes('/water-castle')) {
                 document.write('<section class="wc-section" aria-busy="true"><div class="wc-hero-card"><div class="wc-visual-stage"><div class="wc-skeleton-stage"><div class="pulse-dot" style="background:#38BDF8;width:12px;height:12px;"></div></div></div><div><div style="display:flex;gap:10px;margin-bottom:12px;"><div class="wc-skeleton" style="width:190px;height:26px;border-radius:9999px;"></div><div class="wc-skeleton" style="width:170px;height:26px;"></div></div><div class="wc-skeleton" style="width:55%;height:32px;margin-bottom:10px;"></div><div class="wc-skeleton" style="width:85%;height:18px;margin-bottom:20px;"></div><div class="wc-metrics-grid"><div class="wc-metric-box" style="padding:14px;"><div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div><div class="wc-skeleton" style="width:75%;height:22px;"></div></div><div class="wc-metric-box" style="padding:14px;"><div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div><div class="wc-skeleton" style="width:75%;height:22px;"></div></div><div class="wc-metric-box" style="padding:14px;"><div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div><div class="wc-skeleton" style="width:75%;height:22px;"></div></div><div class="wc-metric-box" style="padding:14px;"><div class="wc-skeleton" style="width:50%;height:12px;margin-bottom:8px;"></div><div class="wc-skeleton" style="width:75%;height:22px;"></div></div></div><div class="wc-progress-header" style="margin-top:16px;"><div class="wc-skeleton" style="width:180px;height:14px;"></div><div class="wc-skeleton" style="width:55px;height:20px;"></div></div><div class="wc-progress-track"><div class="wc-skeleton" style="width:100%;height:100%;"></div></div></div></div></section>');
+              } else if (p.includes('/achievements')) {
+                var ach = '';
+                for (var i = 0; i < 8; i++) {
+                  ach += '<div class="achievement-card" style="pointer-events:none;border-color:var(--border-subtle);"><div class="skeleton-shimmer" style="width:54px;height:54px;border-radius:50%;flex-shrink:0;"></div><div style="flex:1;"><div class="skeleton-shimmer" style="width:60%;height:18px;margin-bottom:8px;"></div><div class="skeleton-shimmer" style="width:90%;height:12px;margin-bottom:4px;"></div><div class="skeleton-shimmer" style="width:75%;height:12px;margin-bottom:10px;"></div><div class="skeleton-shimmer" style="width:80px;height:20px;border-radius:4px;"></div></div></div>';
+                }
+                document.write('<div aria-busy="true"><div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:20px;margin-bottom:24px;display:flex;align-items:center;justify-content:space-between;"><div><div class="skeleton-shimmer" style="width:200px;height:24px;margin-bottom:8px;"></div><div class="skeleton-shimmer" style="width:320px;height:14px;"></div></div><div style="text-align:right;"><div class="skeleton-shimmer" style="width:60px;height:32px;margin-left:auto;margin-bottom:4px;"></div><div class="skeleton-shimmer" style="width:50px;height:12px;margin-left:auto;"></div></div></div><div class="achievements-grid">' + ach + '</div></div>');
+              } else if (p.includes('/fish') || p.includes('/mining') || p.includes('/chest')) {
+                var items = '';
+                for (var j = 0; j < 12; j++) {
+                  items += '<div class="item-card" style="pointer-events:none;cursor:default;border-color:var(--border-subtle);"><div class="item-art-wrap"><div class="skeleton-shimmer" style="width:100%;height:100%;"></div></div><div class="item-info"><div class="skeleton-shimmer" style="width:65%;height:18px;margin-bottom:6px;"></div><div style="display:flex;justify-content:space-between;align-items:center;"><div class="skeleton-shimmer" style="width:70px;height:18px;border-radius:9999px;"></div><div class="skeleton-shimmer" style="width:40px;height:14px;"></div></div><div class="skeleton-shimmer" style="width:90%;height:12px;margin-top:8px;"></div><div class="skeleton-shimmer" style="width:60%;height:12px;margin-top:4px;"></div></div></div>';
+                }
+                document.write('<div aria-busy="true"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;padding:12px 16px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);"><div class="skeleton-shimmer" style="width:220px;height:38px;"></div><div style="display:flex;gap:8px;flex-wrap:wrap;"><div class="skeleton-shimmer" style="width:100px;height:38px;"></div><div class="skeleton-shimmer" style="width:100px;height:38px;"></div><div class="skeleton-shimmer" style="width:100px;height:38px;"></div></div></div><div class="items-grid">' + items + '</div></div>');
               } else {
-                document.write('<div style="text-align:center;padding:48px 20px;"><div class="pulse-dot" style="margin:0 auto 12px;background:var(--accent-crimson);width:12px;height:12px;"></div><div style="color:var(--text-secondary);font-size:0.9rem;">Loading Collection...</div></div>');
+                var rows = '';
+                for (var k = 0; k < 4; k++) {
+                  rows += '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);"><div style="display:flex;align-items:center;gap:12px;"><div class="skeleton-shimmer" style="width:40px;height:40px;border-radius:6px;"></div><div><div class="skeleton-shimmer" style="width:120px;height:16px;margin-bottom:6px;"></div><div class="skeleton-shimmer" style="width:80px;height:12px;"></div></div></div><div style="text-align:right;"><div class="skeleton-shimmer" style="width:32px;height:16px;margin-left:auto;margin-bottom:4px;"></div><div class="skeleton-shimmer" style="width:48px;height:12px;margin-left:auto;"></div></div></div>';
+                }
+                document.write('<div style="display:grid;grid-template-columns:1fr;gap:24px;" aria-busy="true"><div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:24px;"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;"><div class="skeleton-shimmer" style="width:220px;height:24px;"></div><div class="skeleton-shimmer" style="width:50px;height:28px;"></div></div><div class="skeleton-shimmer" style="width:80%;height:14px;margin-bottom:16px;"></div><div class="stat-progress-bar" style="height:10px;background:var(--bg-deep);border-radius:9999px;overflow:hidden;"><div class="skeleton-shimmer" style="width:100%;height:100%;border-radius:9999px;"></div></div></div><div style="background:var(--bg-elevated);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:24px;"><div style="display:flex;align-items:center;gap:8px;margin-bottom:16px;"><div class="skeleton-shimmer" style="width:160px;height:22px;"></div></div><div style="display:flex;flex-direction:column;gap:10px;">' + rows + '</div></div></div>');
               }
             })();
           </script>
@@ -246,6 +307,6 @@
   </div>
 
   <!-- Client Application with Defer -->
-  <script src="/js/app.js?v=3.5" defer></script>
+  <script src="/js/app.js?v=3.6" defer></script>
 </body>
 </html>

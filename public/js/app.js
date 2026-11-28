@@ -505,7 +505,17 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     if (showLoading) {
       const tabContent = document.getElementById('tab-content');
       if (tabContent) {
-        tabContent.innerHTML = renderLoadingState('Loading items...');
+        const path = window.location.pathname;
+        if (state.activeTab === 'water-castle' || path.includes('/water-castle')) {
+          tabContent.innerHTML = renderWaterCastleSkeleton();
+        } else if (state.activeTab === 'achievements' || path.includes('/achievements')) {
+          tabContent.innerHTML = renderAchievementsSkeleton();
+        } else if (['fish', 'mining', 'chest'].includes(state.activeTab) || ['/fish', '/mining', '/chest'].some(t => path.includes(t))) {
+          const cat = ['fish', 'mining', 'chest'].find(t => path.includes(t)) || state.activeTab;
+          tabContent.innerHTML = renderCollectionSkeleton(cat);
+        } else {
+          tabContent.innerHTML = renderOverviewSkeleton();
+        }
       }
     }
   } else {
@@ -609,7 +619,7 @@ async function loadCollectionCategory(publicPlayerId, category, showLoading = tr
   }
 
   if (showLoading && tabContent) {
-    tabContent.innerHTML = renderLoadingState(`Loading ${category} catalog...`);
+    tabContent.innerHTML = renderCollectionSkeleton(category);
   }
 
   let url = `/api/public/players/${publicPlayerId}/collection?category=${category}&sort=${sort}`;
@@ -653,7 +663,7 @@ async function loadAchievements(publicPlayerId, showLoading = true) {
   }
 
   if (showLoading && tabContent) {
-    tabContent.innerHTML = renderLoadingState('Loading badges & achievements...');
+    tabContent.innerHTML = renderAchievementsSkeleton();
   }
 
   try {
@@ -787,19 +797,19 @@ function renderProfileShell() {
           🏰 WATER CASTLE
           <span class="tab-count" id="castle-tab-badge">Lv.${castleLevel}</span>
         </button>
-        <button class="tab-btn" data-tab="fish" onclick="switchTab('fish')">
+        <button class="tab-btn" data-tab="fish" onclick="switchTab('fish')" onmouseenter="prefetchCategory(state.publicPlayerId, 'fish')" onfocus="prefetchCategory(state.publicPlayerId, 'fish')">
           🐟 Fish Collection
           <span class="tab-count" id="fish-tab-count">${stats.categories.fish.discovered}/${stats.categories.fish.total}</span>
         </button>
-        <button class="tab-btn" data-tab="mining" onclick="switchTab('mining')">
+        <button class="tab-btn" data-tab="mining" onclick="switchTab('mining')" onmouseenter="prefetchCategory(state.publicPlayerId, 'mining')" onfocus="prefetchCategory(state.publicPlayerId, 'mining')">
           ⛏️ Mining Collection
           <span class="tab-count" id="mining-tab-count">${stats.categories.mining.discovered}/${stats.categories.mining.total}</span>
         </button>
-        <button class="tab-btn" data-tab="chest" onclick="switchTab('chest')">
+        <button class="tab-btn" data-tab="chest" onclick="switchTab('chest')" onmouseenter="prefetchCategory(state.publicPlayerId, 'chest')" onfocus="prefetchCategory(state.publicPlayerId, 'chest')">
           📦 Mystery Chest Finds
           <span class="tab-count" id="chest-tab-count">${stats.categories.chest.discovered}/${stats.categories.chest.total}</span>
         </button>
-        <button class="tab-btn" data-tab="achievements" onclick="switchTab('achievements')">
+        <button class="tab-btn" data-tab="achievements" onclick="switchTab('achievements')" onmouseenter="prefetchAchievements(state.publicPlayerId)" onfocus="prefetchAchievements(state.publicPlayerId)">
           🏆 Achievements
         </button>
       `;
@@ -861,19 +871,19 @@ function renderProfileShell() {
               🏰 WATER CASTLE
               <span class="tab-count" id="castle-tab-badge">Lv.${castleLevel}</span>
             </button>
-            <button class="tab-btn" data-tab="fish" onclick="switchTab('fish')">
+            <button class="tab-btn" data-tab="fish" onclick="switchTab('fish')" onmouseenter="prefetchCategory(state.publicPlayerId, 'fish')" onfocus="prefetchCategory(state.publicPlayerId, 'fish')">
               🐟 Fish Collection
               <span class="tab-count" id="fish-tab-count">${stats.categories.fish.discovered}/${stats.categories.fish.total}</span>
             </button>
-            <button class="tab-btn" data-tab="mining" onclick="switchTab('mining')">
+            <button class="tab-btn" data-tab="mining" onclick="switchTab('mining')" onmouseenter="prefetchCategory(state.publicPlayerId, 'mining')" onfocus="prefetchCategory(state.publicPlayerId, 'mining')">
               ⛏️ Mining Collection
               <span class="tab-count" id="mining-tab-count">${stats.categories.mining.discovered}/${stats.categories.mining.total}</span>
             </button>
-            <button class="tab-btn" data-tab="chest" onclick="switchTab('chest')">
+            <button class="tab-btn" data-tab="chest" onclick="switchTab('chest')" onmouseenter="prefetchCategory(state.publicPlayerId, 'chest')" onfocus="prefetchCategory(state.publicPlayerId, 'chest')">
               📦 Mystery Chest Finds
               <span class="tab-count" id="chest-tab-count">${stats.categories.chest.discovered}/${stats.categories.chest.total}</span>
             </button>
-            <button class="tab-btn" data-tab="achievements" onclick="switchTab('achievements')">
+            <button class="tab-btn" data-tab="achievements" onclick="switchTab('achievements')" onmouseenter="prefetchAchievements(state.publicPlayerId)" onfocus="prefetchAchievements(state.publicPlayerId)">
               🏆 Achievements
             </button>
           </nav>
@@ -942,7 +952,7 @@ function updateStatsDom() {
     </div>
 
     <!-- Fish Collection -->
-    <div class="stat-card" style="cursor: pointer;" onclick="switchTab('fish')">
+    <div class="stat-card" style="cursor: pointer;" onclick="switchTab('fish')" onmouseenter="prefetchCategory(state.publicPlayerId, 'fish')">
       <div class="stat-header">
         <span class="stat-label">Fish Catalogue</span>
         <span class="stat-icon">🎣</span>
@@ -958,7 +968,7 @@ function updateStatsDom() {
     </div>
 
     <!-- Mining Collection -->
-    <div class="stat-card" style="cursor: pointer;" onclick="switchTab('mining')">
+    <div class="stat-card" style="cursor: pointer;" onclick="switchTab('mining')" onmouseenter="prefetchCategory(state.publicPlayerId, 'mining')">
       <div class="stat-header">
         <span class="stat-label">Mining Minerals</span>
         <span class="stat-icon">💎</span>
@@ -1754,11 +1764,162 @@ window.copyProfileLink = function() {
   }
 };
 
-function renderLoadingState(message) {
+function renderCollectionSkeleton(category = 'Collection') {
+  const cardSkeletons = Array.from({ length: 12 }).map(() => `
+    <div class="item-card" style="pointer-events: none; cursor: default; border-color: var(--border-subtle);">
+      <div class="item-art-wrap" style="position: relative; overflow: hidden;">
+        <div class="skeleton-shimmer" style="width: 100%; height: 100%; border-radius: 0;"></div>
+      </div>
+      <div class="item-info">
+        <div class="skeleton-shimmer" style="width: 65%; height: 18px; margin-bottom: 6px;"></div>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div class="skeleton-shimmer" style="width: 70px; height: 18px; border-radius: 9999px;"></div>
+          <div class="skeleton-shimmer" style="width: 40px; height: 14px;"></div>
+        </div>
+        <div class="skeleton-shimmer" style="width: 90%; height: 12px; margin-top: 8px;"></div>
+        <div class="skeleton-shimmer" style="width: 60%; height: 12px; margin-top: 4px;"></div>
+      </div>
+    </div>
+  `).join('');
+
   return `
-    <div style="text-align: center; padding: 60px 20px;">
-      <div class="pulse-dot" style="margin: 0 auto 16px; width: 14px; height: 14px; background: var(--accent-crimson);"></div>
-      <div style="color: var(--text-secondary); font-size: 0.95rem;">${message}</div>
+    <div class="collection-view-wrap" aria-label="Loading ${escapeHtml(category)} items" aria-busy="true">
+      <!-- Toolbar Skeleton Placeholder -->
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; padding: 12px 16px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md);">
+        <div class="skeleton-shimmer" style="width: 220px; height: 38px;"></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <div class="skeleton-shimmer" style="width: 100px; height: 38px;"></div>
+          <div class="skeleton-shimmer" style="width: 100px; height: 38px;"></div>
+          <div class="skeleton-shimmer" style="width: 100px; height: 38px;"></div>
+        </div>
+      </div>
+
+      <!-- Items Grid Skeleton Matching .items-grid -->
+      <div class="items-grid">
+        ${cardSkeletons}
+      </div>
+    </div>
+  `;
+}
+
+function renderAchievementsSkeleton() {
+  const cardSkeletons = Array.from({ length: 8 }).map(() => `
+    <div class="achievement-card" style="pointer-events: none; border-color: var(--border-subtle);">
+      <div class="skeleton-shimmer" style="width: 54px; height: 54px; border-radius: 50%; flex-shrink: 0;"></div>
+      <div style="flex: 1;">
+        <div class="skeleton-shimmer" style="width: 60%; height: 18px; margin-bottom: 8px;"></div>
+        <div class="skeleton-shimmer" style="width: 90%; height: 12px; margin-bottom: 4px;"></div>
+        <div class="skeleton-shimmer" style="width: 75%; height: 12px; margin-bottom: 10px;"></div>
+        <div class="skeleton-shimmer" style="width: 80px; height: 20px; border-radius: 4px;"></div>
+      </div>
+    </div>
+  `).join('');
+
+  return `
+    <div aria-label="Loading achievements" aria-busy="true">
+      <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 20px; margin-bottom: 24px; display: flex; align-items: center; justify-content: space-between;">
+        <div>
+          <div class="skeleton-shimmer" style="width: 200px; height: 24px; margin-bottom: 8px;"></div>
+          <div class="skeleton-shimmer" style="width: 320px; height: 14px;"></div>
+        </div>
+        <div style="text-align: right;">
+          <div class="skeleton-shimmer" style="width: 60px; height: 32px; margin-left: auto; margin-bottom: 4px;"></div>
+          <div class="skeleton-shimmer" style="width: 50px; height: 12px; margin-left: auto;"></div>
+        </div>
+      </div>
+
+      <div class="achievements-grid">
+        ${cardSkeletons}
+      </div>
+    </div>
+  `;
+}
+
+function renderOverviewSkeleton() {
+  const activityRows = Array.from({ length: 4 }).map(() => `
+    <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <div class="skeleton-shimmer" style="width: 40px; height: 40px; border-radius: 6px;"></div>
+        <div>
+          <div class="skeleton-shimmer" style="width: 120px; height: 16px; margin-bottom: 6px;"></div>
+          <div class="skeleton-shimmer" style="width: 80px; height: 12px;"></div>
+        </div>
+      </div>
+      <div style="text-align: right;">
+        <div class="skeleton-shimmer" style="width: 32px; height: 16px; margin-left: auto; margin-bottom: 4px;"></div>
+        <div class="skeleton-shimmer" style="width: 48px; height: 12px; margin-left: auto;"></div>
+      </div>
+    </div>
+  `).join('');
+
+  return `
+    <div style="display: grid; grid-template-columns: 1fr; gap: 24px;" aria-label="Loading overview" aria-busy="true">
+      <!-- Progress Summary Skeleton -->
+      <div style="background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 24px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+          <div class="skeleton-shimmer" style="width: 220px; height: 24px;"></div>
+          <div class="skeleton-shimmer" style="width: 50px; height: 28px;"></div>
+        </div>
+        <div class="skeleton-shimmer" style="width: 80%; height: 14px; margin-bottom: 16px;"></div>
+        <div class="stat-progress-bar" style="height: 10px; background: var(--bg-deep); border-radius: 9999px; overflow: hidden;">
+          <div class="skeleton-shimmer" style="width: 100%; height: 100%; border-radius: 9999px;"></div>
+        </div>
+      </div>
+
+      <!-- Activity Feed Skeleton -->
+      <div style="background: var(--bg-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 24px;">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px;">
+          <div class="skeleton-shimmer" style="width: 160px; height: 22px;"></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          ${activityRows}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function prefetchCategory(publicPlayerId, category) {
+  if (!publicPlayerId || !category) return;
+  const cacheKey = `${publicPlayerId}:${category}:all:all:default`;
+  if (state.tabCache[cacheKey]) return;
+
+  const url = `/api/public/players/${encodeURIComponent(publicPlayerId)}/collection?category=${category}&sort=default`;
+  fetch(url)
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if (data) {
+        state.tabCache[cacheKey] = data;
+      }
+    })
+    .catch(() => {});
+}
+
+function prefetchAchievements(publicPlayerId) {
+  if (!publicPlayerId) return;
+  const cacheKey = `${publicPlayerId}:achievements`;
+  if (state.tabCache[cacheKey]) return;
+
+  fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`)
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if (data) {
+        state.tabCache[cacheKey] = data;
+      }
+    })
+    .catch(() => {});
+}
+
+function renderLoadingState(message = 'Loading data...') {
+  return `
+    <div class="universal-loader-card" role="status" aria-live="polite">
+      <div class="loader-spinner-wrap">
+        <div class="loader-dual-ring"></div>
+        <div class="loader-ring-inner"></div>
+        <div class="loader-pulse-core"></div>
+      </div>
+      <div class="loader-text">${escapeHtml(message)}</div>
+      <div class="loader-subtext">Fetching live data from streamer bot...</div>
     </div>
   `;
 }
@@ -2003,6 +2164,11 @@ window.retryLoadProfile = function(identifier) {
 };
 
 window.prefetchWaterCastle = prefetchWaterCastle;
+window.prefetchCategory = prefetchCategory;
+window.prefetchAchievements = prefetchAchievements;
+window.renderCollectionSkeleton = renderCollectionSkeleton;
+window.renderAchievementsSkeleton = renderAchievementsSkeleton;
+window.renderOverviewSkeleton = renderOverviewSkeleton;
 
 function escapeHtml(str) {
   if (!str) return '';
