@@ -664,6 +664,12 @@ async function loadFishFightSection(publicPlayerId) {
                 🏰 Water Castle Level ${data.castleLevel} provides <strong>+${aura}% Aura</strong> to outgoing attack damage, defense, and healing.
               </div>
             </div>
+            <div style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.04);border:1px solid var(--border-subtle);padding:8px 14px;border-radius:var(--radius-md);font-size:0.85rem;">
+              <span style="color:var(--text-muted);font-weight:600;">Stream PvP:</span>
+              <code style="color:#38BDF8;background:rgba(56,189,248,0.1);padding:3px 8px;border-radius:4px;font-weight:700;border:1px solid rgba(56,189,248,0.2);">!fishfight 500</code>
+              <span style="color:var(--text-muted);">or</span>
+              <code style="color:#38BDF8;background:rgba(56,189,248,0.1);padding:3px 8px;border-radius:4px;font-weight:700;border:1px solid rgba(56,189,248,0.2);">!ff 500</code>
+            </div>
           </div>
 
           <!-- Metrics Row -->
