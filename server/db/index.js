@@ -10,6 +10,9 @@ let clientInstance = null;
 let initPromise = null;
 let writeQueue = Promise.resolve();
 
+// Vercel: track cold-start init time to skip re-init within same execution context
+let _dbReadyAt = 0;
+
 export { getDbClient as getDb };
 
 /**
@@ -45,6 +48,11 @@ export function getDbClient() {
  * Thread-safe / idempotent: runs once per process.
  */
 export async function ensureDbReady() {
+  // If already initialized within this process lifetime, skip re-init
+  if (initPromise && _dbReadyAt > 0) {
+    return initPromise;
+  }
+
   if (!initPromise) {
     initPromise = (async () => {
       const client = getDbClient();
@@ -53,6 +61,8 @@ export async function ensureDbReady() {
           await client.execute('PRAGMA journal_mode = WAL;');
           await client.execute('PRAGMA busy_timeout = 5000;');
           await client.execute('PRAGMA foreign_keys = ON;');
+          await client.execute('PRAGMA cache_size = -8000;'); // 8MB cache
+          await client.execute('PRAGMA temp_store = MEMORY;');
         } catch (_) {}
       }
 
@@ -65,6 +75,7 @@ export async function ensureDbReady() {
         const combatCount = Number(combatCheck?.rows?.[0]?.count ?? 0);
 
         if (itemCount >= 135 && combatCount >= 60) {
+          _dbReadyAt = Date.now();
           return client;
         }
       } catch (_) {
@@ -74,6 +85,7 @@ export async function ensureDbReady() {
       await initSchema(client);
       await seedCatalog(client);
       await seedFishCombatData(client);
+      _dbReadyAt = Date.now();
       return client;
     })();
   }
@@ -171,5 +183,6 @@ export function closeDb() {
     } catch (_) {}
     clientInstance = null;
     initPromise = null;
+    _dbReadyAt = 0;
   }
 }

@@ -16,6 +16,21 @@ import app from '../server/index.js';
  * methods, request bodies, and authentication work seamlessly on Vercel.
  */
 export default async function handler(req, res) {
+  // Set a soft timeout before Vercel's hard 25s limit
+  const softTimeoutMs = 22000;
+  let timedOut = false;
+  const timeoutHandle = setTimeout(() => {
+    timedOut = true;
+    if (!res.headersSent && !res.writableEnded) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        error: 'SERVICE_UNAVAILABLE',
+        message: 'Request timed out. Please retry.',
+        retry: true
+      }));
+    }
+  }, softTimeoutMs);
+
   try {
     const rawUrl = req.url || '/';
     const host = req.headers?.host || 'localhost';
@@ -71,7 +86,10 @@ export default async function handler(req, res) {
   }
 
   // Pass to universal application handler
-  return app(req, res);
+  if (!timedOut) {
+    await app(req, res);
+  }
+  clearTimeout(timeoutHandle);
 }
 
 export { app };

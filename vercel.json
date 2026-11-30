@@ -1,8 +1,10 @@
 {
   "version": 2,
+  "outputDirectory": "public",
   "functions": {
     "api/index.js": {
-      "maxDuration": 15
+      "maxDuration": 25,
+      "memory": 512
     }
   },
   "rewrites": [
@@ -15,11 +17,19 @@
       "destination": "/api/index.js?__path=/api/$1"
     },
     {
+      "source": "/fishfight/auth/callback",
+      "destination": "/api/index.js?__path=/fishfight/auth/callback"
+    },
+    {
+      "source": "/auth/callback",
+      "destination": "/api/index.js?__path=/auth/callback"
+    },
+    {
       "source": "/fishfight",
       "destination": "/fishfight.html"
     },
     {
-      "source": "/fishfight/(.*)",
+      "source": "/fishfight/((?!auth/).*)",
       "destination": "/fishfight.html"
     },
     {
@@ -41,20 +51,96 @@
   ],
   "headers": [
     {
-      "source": "/assets/(.*)",
+      "source": "/assets/castles/(.*)\\.png",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=604800, immutable"
+          "value": "public, max-age=2592000, immutable"
+        },
+        {
+          "key": "Vary",
+          "value": "Accept-Encoding"
         }
       ]
     },
     {
-      "source": "/(css|js)/(.*)",
+      "source": "/assets/(.*)\\.png",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=2592000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)\\.jpg",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=2592000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)\\.webp",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=2592000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)\\.svg",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=2592000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)\\.glb",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=2592000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)\\.gltf",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=2592000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/css/(.*)\\.css",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=86400, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
+      "source": "/js/(.*)\\.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)\\.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, no-cache, must-revalidate"
         }
       ]
     },
