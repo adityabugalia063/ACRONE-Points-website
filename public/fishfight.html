@@ -3,16 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GOTI Fish Fight — 5v5 2D Aquatic Tactical Battle</title>
-  <meta name="description" content="Command your 5-fish armada in fast 2D tactical battles powered by live GOTI fish stats and Water Castle Aura.">
+  <title>GOTI Fish Fight — 5v5 3D Aquatic Tactical Battle</title>
+  <meta name="description" content="Command your 5-fish armada in real-time 3D tactical battles powered by live GOTI fish stats and Water Castle Aura.">
 
   <!-- Preload Critical Heading Font -->
   <link rel="preload" href="/assets/fonts/rajdhani-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
 
   <!-- Core Main Website Stylesheet + Fish Fight Custom Additions -->
-  <link rel="stylesheet" href="/css/app.css?v=4.1">
-  <link rel="stylesheet" href="/css/fishfight.css?v=4.1">
+  <link rel="stylesheet" href="/css/app.css?v=4.0">
+  <link rel="stylesheet" href="/css/fishfight.css?v=4.0">
   <link rel="icon" type="image/svg+xml" href="/assets/badges/first_catch.svg">
+
+  <!-- Three.js Library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
   <div id="app">
@@ -91,7 +94,7 @@
                 <span style="font-size:0.75rem;font-weight:800;color:#F87171;letter-spacing:0.5px;">⚔️ SEASON 1 • ESPORTS ARENA</span>
               </div>
               <h1 style="font-size:2.2rem;font-weight:900;line-height:1.1;margin-bottom:6px;text-transform:uppercase;">
-                GOTI <span style="color:var(--accent-crimson);">FISH FIGHT</span> <span style="font-size:1rem;vertical-align:middle;background:var(--bg-elevated);border:1px solid var(--border-subtle);padding:2px 8px;border-radius:4px;color:var(--text-secondary);font-weight:700;">2D</span>
+                GOTI <span style="color:var(--accent-crimson);">FISH FIGHT</span> <span style="font-size:1rem;vertical-align:middle;background:var(--bg-elevated);border:1px solid var(--border-subtle);padding:2px 8px;border-radius:4px;color:var(--text-secondary);font-weight:700;">3D</span>
               </h1>
               <p style="color:var(--text-secondary);font-size:0.92rem;max-width:680px;line-height:1.5;">
                 Command your 5-fish armada in turn-based tactical battles. Powered by live GOTI fish stats, Water Castle Aura amplification, and deterministic elemental synergies.
@@ -568,7 +571,7 @@
               </div>
               <div class="ff-roadmap-step">
                 <div class="ff-step-num">4</div>
-                <div class="ff-step-text">Watch the <strong>2D battle</strong> unfold live!</div>
+                <div class="ff-step-text">Watch the <strong>3D battle</strong> unfold live!</div>
               </div>
             </div>
           </div>
@@ -688,27 +691,11 @@
       </section>
 
       <!-- ====================================================================
-           View C: 2D Battle Arena Viewport
+           View C: 3D Battle Arena Viewport
            ==================================================================== -->
       <section id="view-arena" class="ff-view" style="max-width:100%;padding:10px 0;">
         <div class="ff-arena-container" id="ff-canvas-container">
-          <!-- 2D Arena Initialization Skeleton Loader -->
-          <div id="ff2d-arena-loader" class="ff-arena2d-stage" style="display:none;flex-direction:column;gap:14px;z-index:2;">
-            <div class="ff-skeleton" style="width:180px;height:28px;border-radius:9999px;"></div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;width:min(820px,92%);">
-              <div style="display:flex;flex-direction:column;gap:10px;">
-                <div class="ff-skeleton" style="height:68px;border-radius:10px;"></div>
-                <div class="ff-skeleton" style="height:68px;border-radius:10px;"></div>
-                <div class="ff-skeleton" style="height:68px;border-radius:10px;"></div>
-              </div>
-              <div style="display:flex;flex-direction:column;gap:10px;">
-                <div class="ff-skeleton" style="height:68px;border-radius:10px;"></div>
-                <div class="ff-skeleton" style="height:68px;border-radius:10px;"></div>
-                <div class="ff-skeleton" style="height:68px;border-radius:10px;"></div>
-              </div>
-            </div>
-            <div style="color:var(--text-secondary);font-size:0.85rem;font-weight:700;">Initializing 2D Battle Arena...</div>
-          </div>
+          <!-- 3D WebGL Canvas mounted here -->
 
           <!-- HUD Overlay -->
           <div class="ff-hud">
@@ -727,9 +714,6 @@
                 <div id="t2-aura" class="ff-team-aura">+0% Castle Aura</div>
               </div>
             </div>
-
-            <!-- Compact 2D Battle Event Log -->
-            <div id="ff2d-battle-log" class="ff2d-battle-log" aria-label="Battle Event Log"></div>
 
             <div class="ff-hud-bottom">
               <div id="event-ticker" class="ff-ticker">
@@ -767,7 +751,7 @@
 
   </div>
 
-  <!-- Main Fish Fight Application Script (2D Only) -->
-  <script type="module" src="/js/fishfight-app.js?v=4.1"></script>
+  <!-- Main Fish Fight Application Script -->
+  <script type="module" src="/js/fishfight-app.js?v=4.0"></script>
 </body>
 </html>

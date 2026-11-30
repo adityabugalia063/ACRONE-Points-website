@@ -378,23 +378,7 @@ export const SCHEMA_STATEMENTS = [
 
   `CREATE INDEX IF NOT EXISTS idx_ff_google_links_sub ON fish_fight_google_links(google_sub);`,
   `CREATE INDEX IF NOT EXISTS idx_ff_google_links_player ON fish_fight_google_links(player_id);`,
-  `CREATE INDEX IF NOT EXISTS idx_ff_google_links_channel ON fish_fight_google_links(channel_id);`,
-
-  // 25. Persistent Server-Side GOTI Login Sessions (Turso/SQLite backed; survives restarts & deployments)
-  `CREATE TABLE IF NOT EXISTS goti_sessions (
-    id TEXT PRIMARY KEY,
-    token_hash TEXT NOT NULL UNIQUE,
-    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-    google_sub TEXT NOT NULL,
-    created_at INTEGER NOT NULL,
-    last_activity_at INTEGER NOT NULL,
-    revoked_at INTEGER,
-    user_agent_hash TEXT DEFAULT '',
-    metadata_json TEXT DEFAULT '{}'
-  );`,
-
-  `CREATE INDEX IF NOT EXISTS idx_goti_sessions_hash ON goti_sessions(token_hash);`,
-  `CREATE INDEX IF NOT EXISTS idx_goti_sessions_player ON goti_sessions(player_id, revoked_at);`
+  `CREATE INDEX IF NOT EXISTS idx_ff_google_links_channel ON fish_fight_google_links(channel_id);`
 ];
 
 /**

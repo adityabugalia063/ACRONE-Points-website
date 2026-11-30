@@ -36,44 +36,8 @@ const state = {
   loadingWatchdogTimer: null,
   tabCache: {},
   profileCache: {},
-  inFlightRequests: new Map(),
-  activeProfileAbort: null,
-  activeTabAbort: null,
-  authRetryCount: 0,
   currentUser: null
 };
-
-function dedupedFetchJson(cacheKey, url, options = {}) {
-  if (state.inFlightRequests.has(cacheKey)) {
-    return state.inFlightRequests.get(cacheKey);
-  }
-  const promise = fetch(url, options)
-    .then(async (res) => {
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const err = new Error(data.message || `HTTP ${res.status}`);
-        err.status = res.status;
-        throw err;
-      }
-      return data;
-    })
-    .finally(() => {
-      state.inFlightRequests.delete(cacheKey);
-    });
-  state.inFlightRequests.set(cacheKey, promise);
-  return promise;
-}
-
-function invalidatePlayerCaches(publicPlayerId) {
-  state.tabCache = {};
-  state.profileCache = {};
-  if (publicPlayerId) {
-    const prefix = `${publicPlayerId}:`;
-    for (const key of state.inFlightRequests.keys()) {
-      if (key.startsWith(prefix)) state.inFlightRequests.delete(key);
-    }
-  }
-}
 
 // Global variables initialized safely to avoid Temporal Dead Zone (TDZ)
 window.syncMissedEventsTimer = null;
@@ -133,17 +97,13 @@ async function checkAuthSession() {
     }
   } catch (_) {}
 
-  // 2. Fetch authenticated user profile (never log out on transient network/5xx errors)
+  // 2. Fetch authenticated user profile
   try {
     const res = await fetch('/api/v1/auth/me', {
       credentials: 'same-origin'
     });
-    if (res.status >= 500) {
-      throw new Error(`Server temporarily unavailable (${res.status})`);
-    }
     if (res.ok) {
       const data = await res.json();
-      state.authRetryCount = 0;
       if (data.authenticated) {
         state.currentUser = data;
         renderHeaderAuth();
@@ -158,31 +118,11 @@ async function checkAuthSession() {
     state.currentUser = null;
     renderHeaderAuth();
   } catch (err) {
-    console.warn('[GOTI Auth] Transient error restoring session (keeping session state intact):', err);
-    if (state.currentUser) {
-      renderHeaderAuth();
-      return;
-    }
-    const container = document.getElementById('header-auth-container');
-    if (container) {
-      container.innerHTML = `
-        <div class="auth-reconnect-pill">
-          <span>Reconnecting...</span>
-          <button type="button" class="auth-retry-btn" onclick="window.retryAuthSession && window.retryAuthSession()">Retry</button>
-        </div>
-      `;
-    }
-    if (state.authRetryCount < 3) {
-      state.authRetryCount++;
-      setTimeout(() => checkAuthSession(), 2500 * state.authRetryCount);
-    }
+    console.error('[GOTI Auth] Failed to restore session:', err);
+    state.currentUser = null;
+    renderHeaderAuth();
   }
 }
-
-window.retryAuthSession = function() {
-  state.authRetryCount = 0;
-  checkAuthSession();
-};
 
 function renderHeaderAuth() {
   const container = document.getElementById('header-auth-container');
@@ -485,18 +425,7 @@ function submitHomeSearch() {
   }
 
   // Instant navigation: the backend resolves both YouTube usernames and usr_... IDs directly
-  const searchBtn = document.getElementById('home-search-btn');
-  if (searchBtn) {
-    searchBtn.disabled = true;
-    searchBtn.textContent = 'LOADING...';
-  }
   navigate(`/u/${encodeURIComponent(val)}`, true);
-  if (searchBtn) {
-    setTimeout(() => {
-      searchBtn.disabled = false;
-      searchBtn.textContent = 'EXPLORE';
-    }, 350);
-  }
 }
 
 window.submitHomeSearch = submitHomeSearch;
@@ -547,7 +476,6 @@ function setupSse(publicPlayerId) {
       if (data && typeof data.balance === 'number') {
         if (state.player) state.player.balance = data.balance;
         if (state.waterCastle) state.waterCastle.balance = data.balance;
-        state.tabCache = {};
         const heroEl = document.getElementById('profile-hero-balance') || document.getElementById('hero-balance-val');
         if (heroEl) heroEl.textContent = data.balance.toLocaleString() + ' GOTI';
         const statEl = document.getElementById('stats-balance-val');
@@ -564,7 +492,6 @@ function setupSse(publicPlayerId) {
     try {
       const data = JSON.parse(e.data);
       if (data) {
-        invalidatePlayerCaches(publicPlayerId);
         state.waterCastle = data;
         if (state.player && typeof data.balance === 'number') {
           state.player.balance = data.balance;
@@ -600,7 +527,6 @@ function setupSse(publicPlayerId) {
   state.eventSource.addEventListener('achievement_unlocked', (e) => {
     try {
       const ach = JSON.parse(e.data);
-      invalidatePlayerCaches(publicPlayerId);
       showToast('🏆 Achievement Unlocked!', ach.name, '#10B981');
       if (state.activeTab === 'achievements') {
         loadAchievements(publicPlayerId, false);
@@ -611,7 +537,6 @@ function setupSse(publicPlayerId) {
   state.eventSource.addEventListener('achievement_revoked', (e) => {
     try {
       const ach = JSON.parse(e.data);
-      invalidatePlayerCaches(publicPlayerId);
       showToast('⚠️ Achievement Revoked', `${ach.name} (Requirement lost after sale)`, '#F59E0B');
       if (state.activeTab === 'achievements') {
         loadAchievements(publicPlayerId, false);
@@ -786,12 +711,6 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
   const cleanId = (publicPlayerId || '').trim();
   if (!cleanId) return;
 
-  if (state.activeProfileAbort) {
-    try { state.activeProfileAbort.abort(); } catch (_) {}
-  }
-  const abortController = new AbortController();
-  state.activeProfileAbort = abortController;
-
   // Clear any existing watchdog timer
   if (state.loadingWatchdogTimer) {
     clearTimeout(state.loadingWatchdogTimer);
@@ -809,10 +728,10 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     loadCurrentTab();
     setupSse(cached.player.publicPlayerId || cleanId);
 
-    // Silent background revalidation (deduped)
-    dedupedFetchJson(`profile:${cleanId.toLowerCase()}`, `/api/public/players/${encodeURIComponent(cleanId)}`)
+    // Silent background revalidation
+    fetch(`/api/public/players/${encodeURIComponent(cleanId)}`)
+      .then(r => r.ok ? r.json() : null)
       .then(fresh => {
-        if (state.publicPlayerId !== cleanId) return;
         if (fresh && fresh.player) {
           state.profileCache[cleanId.toLowerCase()] = fresh;
           if (fresh.player.publicPlayerId) {
@@ -880,9 +799,7 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
   }, 12000);
 
   try {
-    const res = await fetch(`/api/public/players/${encodeURIComponent(cleanId)}`, {
-      signal: abortController.signal
-    });
+    const res = await fetch(`/api/public/players/${encodeURIComponent(cleanId)}`);
 
     if (state.loadingWatchdogTimer) {
       clearTimeout(state.loadingWatchdogTimer);
@@ -902,7 +819,6 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     }
 
     const data = await res.json();
-    if (state.publicPlayerId !== cleanId) return;
     state.profileCache[cleanId.toLowerCase()] = data;
     if (data.player?.publicPlayerId) {
       state.profileCache[data.player.publicPlayerId.toLowerCase()] = data;
@@ -916,7 +832,6 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     loadCurrentTab();
     setupSse(data.player.publicPlayerId || cleanId);
   } catch (err) {
-    if (err?.name === 'AbortError') return;
     if (state.loadingWatchdogTimer) {
       clearTimeout(state.loadingWatchdogTimer);
       state.loadingWatchdogTimer = null;
@@ -941,44 +856,6 @@ function loadCurrentTab() {
   updateActiveTabButton();
 }
 
-function renderFishFightStandingsSkeleton() {
-  const rows = Array.from({ length: 3 }).map(() => `
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);margin-bottom:10px;">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <div class="skeleton-shimmer" style="width:68px;height:22px;border-radius:4px;"></div>
-        <div class="skeleton-shimmer" style="width:140px;height:18px;"></div>
-      </div>
-      <div class="skeleton-shimmer" style="width:60px;height:14px;"></div>
-    </div>
-  `).join('');
-
-  return `
-    <div style="display:grid;grid-template-columns:1fr;gap:24px;" aria-label="Loading Fish Fight Standings" aria-busy="true">
-      <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:28px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;flex-wrap:wrap;gap:12px;">
-          <div>
-            <div class="skeleton-shimmer" style="width:240px;height:26px;margin-bottom:8px;"></div>
-            <div class="skeleton-shimmer" style="width:320px;height:14px;"></div>
-          </div>
-          <div class="skeleton-shimmer" style="width:210px;height:36px;border-radius:var(--radius-md);"></div>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:12px;">
-          ${Array.from({ length: 5 }).map(() => `
-            <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px;text-align:center;">
-              <div class="skeleton-shimmer" style="width:70px;height:12px;margin:0 auto 10px;"></div>
-              <div class="skeleton-shimmer" style="width:54px;height:28px;margin:0 auto;"></div>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-      <div>
-        <div class="skeleton-shimmer" style="width:180px;height:20px;margin-bottom:14px;"></div>
-        ${rows}
-      </div>
-    </div>
-  `;
-}
-
 async function loadFishFightSection(publicPlayerId) {
   const tabContent = document.getElementById('tab-content');
   if (!tabContent) return;
@@ -996,7 +873,7 @@ async function loadFishFightSection(publicPlayerId) {
         </div>
         <h3 style="font-size:1.5rem;font-weight:900;margin-bottom:8px;color:var(--text-main);">Sign In Required to Open Fish Fight</h3>
         <p style="color:var(--text-secondary);max-width:500px;margin:0 auto 24px;line-height:1.6;font-size:0.95rem;">
-          Without login, you can only watch your collection. Please sign in with your Google account to access Fish Fight Arena records, combat standings, and live 2D battles.
+          Without login, you can only watch your collection. Please sign in with your Google account to access Fish Fight Arena records, combat standings, and live 3D battles.
         </p>
         <button class="btn-google-login" style="margin:0 auto;display:inline-flex;" onclick="window.startGoogleLogin && window.startGoogleLogin('/u/${publicPlayerId}/fishfight')">
           <svg width="16" height="16" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
@@ -1007,14 +884,17 @@ async function loadFishFightSection(publicPlayerId) {
     return;
   }
 
-  tabContent.innerHTML = renderFishFightStandingsSkeleton();
+  tabContent.innerHTML = `
+    <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:32px;text-align:center;">
+      <div class="pulse-dot" style="margin: 0 auto 16px; background:var(--accent-crimson);width:16px;height:16px;"></div>
+      <p style="color:var(--text-muted);">Loading Fish Fight Combat Standings...</p>
+    </div>
+  `;
 
   try {
-    const data = await dedupedFetchJson(
-      `ffprofile:${publicPlayerId}`,
-      `/api/v1/fishfight/players/${encodeURIComponent(publicPlayerId)}/profile`,
-      { credentials: 'same-origin' }
-    );
+    const res = await fetch(`/api/v1/fishfight/players/${publicPlayerId}/profile`);
+    if (!res.ok) throw new Error('Could not load profile');
+    const data = await res.json();
 
     const stats = data.stats || {};
     const aura = data.castleAuraPercent || 0;
@@ -1100,10 +980,8 @@ async function loadFishFightSection(publicPlayerId) {
     `;
   } catch (err) {
     tabContent.innerHTML = `
-      <div class="empty-state" style="padding:36px;">
-        <h3>Unable to Load Fish Fight Profile</h3>
-        <p>${escapeHtml(err.message)}</p>
-        <button type="button" class="btn-primary-action" style="margin-top:16px;" onclick="loadFishFightSection('${escapeHtml(publicPlayerId)}')">Retry</button>
+      <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:32px;text-align:center;">
+        <p style="color:#EF4444;font-size:0.95rem;">Failed to load Fish Fight profile: ${escapeHtml(err.message)}</p>
       </div>
     `;
   }
@@ -1119,14 +997,14 @@ async function loadCollectionCategory(publicPlayerId, category, showLoading = tr
     state.collection = state.tabCache[cacheKey];
     renderCollectionItems(state.tabCache[cacheKey], search);
 
-    // Silent background revalidation (deduplicated)
-    let revalUrl = `/api/public/players/${encodeURIComponent(publicPlayerId)}/collection?category=${category}&sort=${sort}`;
+    // Silent background revalidation
+    let revalUrl = `/api/public/players/${publicPlayerId}/collection?category=${category}&sort=${sort}`;
     if (rarity !== 'all') revalUrl += `&rarity=${rarity}`;
     if (status !== 'all') revalUrl += `&status=${status}`;
 
-    dedupedFetchJson(`col:${cacheKey}`, revalUrl)
+    fetch(revalUrl)
+      .then(r => r.ok ? r.json() : null)
       .then(fresh => {
-        if (state.publicPlayerId !== publicPlayerId || state.activeTab !== category) return;
         if (fresh) {
           state.tabCache[cacheKey] = fresh;
           state.collection = fresh;
@@ -1140,26 +1018,20 @@ async function loadCollectionCategory(publicPlayerId, category, showLoading = tr
     tabContent.innerHTML = renderCollectionSkeleton(category);
   }
 
-  let url = `/api/public/players/${encodeURIComponent(publicPlayerId)}/collection?category=${category}&sort=${sort}`;
+  let url = `/api/public/players/${publicPlayerId}/collection?category=${category}&sort=${sort}`;
   if (rarity !== 'all') url += `&rarity=${rarity}`;
   if (status !== 'all') url += `&status=${status}`;
 
   try {
-    const data = await dedupedFetchJson(`col:${cacheKey}`, url);
-    if (state.publicPlayerId !== publicPlayerId || state.activeTab !== category) return;
+    const res = await fetch(url);
+    const data = await res.json();
     state.tabCache[cacheKey] = data;
     state.collection = data;
 
     renderCollectionItems(data, search);
   } catch (err) {
     if (tabContent) {
-      tabContent.innerHTML = `
-        <div class="empty-state">
-          <h3>Failed to load items</h3>
-          <p>${escapeHtml(err.message)}</p>
-          <button type="button" class="btn-primary-action" style="margin-top:16px;" onclick="loadCollectionCategory('${escapeHtml(publicPlayerId)}', '${escapeHtml(category)}', true)">Retry</button>
-        </div>
-      `;
+      tabContent.innerHTML = `<div class="empty-state"><h3>Failed to load items</h3><p>${err.message}</p></div>`;
     }
   }
 }
@@ -1173,10 +1045,10 @@ async function loadAchievements(publicPlayerId, showLoading = true) {
     state.achievements = state.tabCache[cacheKey];
     renderAchievementsTab(state.tabCache[cacheKey]);
 
-    // Silent background revalidation (deduplicated)
-    dedupedFetchJson(`ach:${cacheKey}`, `/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`)
+    // Silent background revalidation
+    fetch(`/api/public/players/${publicPlayerId}/achievements`)
+      .then(r => r.ok ? r.json() : null)
       .then(fresh => {
-        if (state.publicPlayerId !== publicPlayerId || state.activeTab !== 'achievements') return;
         if (fresh) {
           state.tabCache[cacheKey] = fresh;
           state.achievements = fresh;
@@ -1191,21 +1063,15 @@ async function loadAchievements(publicPlayerId, showLoading = true) {
   }
 
   try {
-    const data = await dedupedFetchJson(`ach:${cacheKey}`, `/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`);
-    if (state.publicPlayerId !== publicPlayerId || state.activeTab !== 'achievements') return;
+    const res = await fetch(`/api/public/players/${publicPlayerId}/achievements`);
+    const data = await res.json();
     state.tabCache[cacheKey] = data;
     state.achievements = data;
 
     renderAchievementsTab(data);
   } catch (err) {
     if (tabContent) {
-      tabContent.innerHTML = `
-        <div class="empty-state">
-          <h3>Failed to load achievements</h3>
-          <p>${escapeHtml(err.message)}</p>
-          <button type="button" class="btn-primary-action" style="margin-top:16px;" onclick="loadAchievements('${escapeHtml(publicPlayerId)}', true)">Retry</button>
-        </div>
-      `;
+      tabContent.innerHTML = `<div class="empty-state"><h3>Failed to load achievements</h3><p>${err.message}</p></div>`;
     }
   }
 }
@@ -1241,7 +1107,7 @@ function renderHomePage() {
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
           <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
-            <span>⚔️ 2D FISH FIGHT</span>
+            <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>
         </div>
@@ -1369,7 +1235,7 @@ function renderProfileShell() {
           </a>
           <div style="display:flex;align-items:center;gap:12px;">
             <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
-              <span>⚔️ 2D FISH FIGHT</span>
+              <span>⚔️ 3D FISH FIGHT</span>
             </a>
             <div class="header-status-badge" id="sse-indicator">
               <span class="pulse-dot"></span> Live Sync Active
@@ -1583,7 +1449,7 @@ function renderOverviewTab() {
         return `
           <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
             <div style="display: flex; align-items: center; gap: 12px;">
-              <img src="${act.item.imageUrl}" width="40" height="40" loading="lazy" decoding="async" style="width: 40px; height: 40px; border-radius: 6px; border: 1px solid ${act.item.rarity.color};" onerror="this.src='/assets/items/fallback_item.svg'"/>
+              <img src="${act.item.imageUrl}" style="width: 40px; height: 40px; border-radius: 6px; border: 1px solid ${act.item.rarity.color};" onerror="this.src='/assets/items/fallback_item.svg'"/>
               <div>
                 <div style="font-weight: 700; font-size: 0.95rem; color: #F4F4F6;">${escapeHtml(act.item.name)}</div>
                 <div style="font-size: 0.75rem; color: ${act.item.rarity.color}; text-transform: uppercase;">${act.item.rarity.name} · ${act.source}</div>
@@ -1656,7 +1522,7 @@ function renderCollectionItems(collectionData, searchQuery = '') {
         return `
           <div class="${cardClass}" style="--rarity-color: ${item.rarityColor};" onclick="openItemModal('${item.id}')">
             <div class="item-art-wrap">
-              <img src="${item.imageUrl}" class="item-art-img" alt="${escapeHtml(item.name)}" width="120" height="120" loading="lazy" decoding="async" onerror="this.src='/assets/items/fallback_item.svg';"/>
+              <img src="${item.imageUrl}" class="item-art-img" alt="${item.name}" loading="lazy" onerror="this.src='/assets/items/fallback_item.svg';"/>
               ${qtyMarkup}
               ${!isDiscovered ? '<div class="lock-overlay"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></div>' : ''}
             </div>
@@ -1822,7 +1688,7 @@ function renderAchievementsTab(data) {
     return `
       <div class="${cardClass}">
         <div class="achievement-badge-wrap">
-          <img src="${ach.badgeIcon}" alt="${escapeHtml(ach.name)}" width="54" height="54" loading="lazy" decoding="async" onerror="this.src='/assets/badges/fallback_badge.svg';"/>
+          <img src="${ach.badgeIcon}" alt="${ach.name}" onerror="this.src='/assets/badges/fallback_badge.svg';"/>
         </div>
         <div class="achievement-details">
           <h4>${escapeHtml(ach.name)}</h4>
@@ -1990,54 +1856,57 @@ async function loadWaterCastleSection(publicPlayerId, showLoading = true) {
   await fetchWaterCastleData(publicPlayerId, cacheKey, true);
 }
 
-function fetchWaterCastleData(publicPlayerId, cacheKey, updateDomOnSuccess = true) {
-  return dedupedFetchJson(`wc:${cacheKey}`, `/api/public/players/${encodeURIComponent(publicPlayerId)}/water-castle`)
-    .then(async (wcData) => {
-      const [econData, txJson] = await Promise.all([
-        state.economyInfo ? Promise.resolve(null) : dedupedFetchJson('economy', '/api/public/economy').catch(() => null),
-        dedupedFetchJson(`tx:${publicPlayerId}`, `/api/public/players/${encodeURIComponent(publicPlayerId)}/transactions?limit=12`).catch(() => null)
-      ]);
+async function fetchWaterCastleData(publicPlayerId, cacheKey, updateDomOnSuccess = true) {
+  try {
+    const [wcRes, econRes, txRes] = await Promise.all([
+      fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/water-castle`),
+      state.economyInfo ? Promise.resolve(null) : fetch('/api/public/economy'),
+      fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/transactions?limit=12`)
+    ]);
 
-      if (wcData.player) {
-        state.player = { ...(state.player || {}), ...wcData.player };
-      }
-      state.waterCastle = wcData.waterCastle;
-      state.tabCache[cacheKey] = wcData.waterCastle;
+    if (!wcRes.ok) {
+      throw new Error('Could not load Water Castle data.');
+    }
 
-      if (econData) state.economyInfo = econData;
-      if (txJson) state.transactions = txJson.transactions || [];
+    const wcData = await wcRes.json();
+    if (wcData.player) {
+      state.player = { ...(state.player || {}), ...wcData.player };
+    }
+    state.waterCastle = wcData.waterCastle;
+    state.tabCache[cacheKey] = wcData.waterCastle;
 
-      updateStatsDom();
-      updateStreakDom();
-      const heroBal = document.getElementById('profile-hero-balance');
-      if (heroBal && state.player) {
-        heroBal.textContent = Number(state.player.balance || 0).toLocaleString() + ' GOTI';
-      }
+    if (econRes && econRes.ok) {
+      state.economyInfo = await econRes.json();
+    }
+    if (txRes && txRes.ok) {
+      const txJson = await txRes.json();
+      state.transactions = txJson.transactions || [];
+    }
 
-      // Preload ONLY current active castle image (never all 101 castle PNGs)
-      if (wcData.waterCastle?.castleImage) {
-        const img = new Image();
-        img.src = wcData.waterCastle.castleImage;
-      }
+    updateStatsDom();
+    updateStreakDom();
+    const heroBal = document.getElementById('profile-hero-balance');
+    if (heroBal && state.player) {
+      heroBal.textContent = Number(state.player.balance || 0).toLocaleString() + ' GOTI';
+    }
 
-      if (updateDomOnSuccess && state.activeTab === 'water-castle' && state.publicPlayerId === publicPlayerId) {
-        renderWaterCastleSection(state.waterCastle);
+    // Preload hero castle image into browser memory so there is no pop-in flash
+    if (wcData.waterCastle?.castleImage) {
+      const img = new Image();
+      img.src = wcData.waterCastle.castleImage;
+    }
+
+    if (updateDomOnSuccess && state.activeTab === 'water-castle') {
+      renderWaterCastleSection(state.waterCastle);
+    }
+  } catch (err) {
+    if (updateDomOnSuccess && state.activeTab === 'water-castle') {
+      const tabContent = document.getElementById('tab-content');
+      if (tabContent) {
+        tabContent.innerHTML = `<div class="empty-state"><h3>Water Castle Unavailable</h3><p>${escapeHtml(err.message)}</p></div>`;
       }
-    })
-    .catch((err) => {
-      if (updateDomOnSuccess && state.activeTab === 'water-castle' && state.publicPlayerId === publicPlayerId) {
-        const tabContent = document.getElementById('tab-content');
-        if (tabContent) {
-          tabContent.innerHTML = `
-            <div class="empty-state">
-              <h3>Water Castle Unavailable</h3>
-              <p>${escapeHtml(err.message)}</p>
-              <button type="button" class="btn-primary-action" style="margin-top:16px;" onclick="loadWaterCastleSection('${escapeHtml(publicPlayerId)}', true)">Retry</button>
-            </div>
-          `;
-        }
-      }
-    });
+    }
+  }
 }
 
 function renderWaterCastleSection(wc) {
@@ -2432,9 +2301,12 @@ function prefetchCategory(publicPlayerId, category) {
   if (state.tabCache[cacheKey]) return;
 
   const url = `/api/public/players/${encodeURIComponent(publicPlayerId)}/collection?category=${category}&sort=default`;
-  dedupedFetchJson(`col:${cacheKey}`, url)
+  fetch(url)
+    .then(r => r.ok ? r.json() : null)
     .then(data => {
-      if (data) state.tabCache[cacheKey] = data;
+      if (data) {
+        state.tabCache[cacheKey] = data;
+      }
     })
     .catch(() => {});
 }
@@ -2444,9 +2316,12 @@ function prefetchAchievements(publicPlayerId) {
   const cacheKey = `${publicPlayerId}:achievements`;
   if (state.tabCache[cacheKey]) return;
 
-  dedupedFetchJson(`ach:${cacheKey}`, `/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`)
+  fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`)
+    .then(r => r.ok ? r.json() : null)
     .then(data => {
-      if (data) state.tabCache[cacheKey] = data;
+      if (data) {
+        state.tabCache[cacheKey] = data;
+      }
     })
     .catch(() => {});
 }
@@ -2480,7 +2355,7 @@ function renderProfileNotFound(attemptedId) {
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
           <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
-            <span>⚔️ 2D FISH FIGHT</span>
+            <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>
         </div>
@@ -2572,7 +2447,7 @@ function renderServerError(attemptedId, message) {
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
           <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
-            <span>⚔️ 2D FISH FIGHT</span>
+            <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>
         </div>
@@ -2633,7 +2508,7 @@ function renderNetworkError(attemptedId, message) {
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
           <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
-            <span>⚔️ 2D FISH FIGHT</span>
+            <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>
         </div>

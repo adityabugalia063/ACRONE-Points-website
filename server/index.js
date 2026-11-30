@@ -90,12 +90,7 @@ router.use((req, res, next) => {
   res.setCookie = (name, val, options = {}) => {
     const parts = [`${name}=${encodeURIComponent(val)}`];
     parts.push(`Path=${options.path || '/'}`);
-    if (options.maxAge !== undefined) {
-      parts.push(`Max-Age=${options.maxAge}`);
-      if (options.maxAge > 0) {
-        parts.push(`Expires=${new Date(Date.now() + options.maxAge * 1000).toUTCString()}`);
-      }
-    }
+    if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
     if (options.httpOnly !== false) parts.push('HttpOnly');
     parts.push(`SameSite=${options.sameSite || 'Lax'}`);
     if (options.secure ?? isHttps) parts.push('Secure');

@@ -1,27 +1,7 @@
-import { FishFightAuthService, PERSISTENT_COOKIE_MAX_AGE_SECONDS } from '../services/fishFightAuthService.js';
+import { FishFightAuthService } from '../services/fishFightAuthService.js';
 import { queryOne, execute } from '../db/index.js';
 import { config } from '../config.js';
 import { publicRateLimiter } from '../middleware/rateLimiter.js';
-
-function extractSessionToken(req) {
-  const authHeader = req.headers?.authorization || req.headers?.['x-fishfight-session'] || '';
-  let token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
-  if (!token && req.cookies?.goti_session) {
-    token = req.cookies.goti_session;
-  }
-  return token || '';
-}
-
-function setPersistentSessionCookie(res, token) {
-  if (res.setCookie) {
-    res.setCookie('goti_session', token, {
-      maxAge: PERSISTENT_COOKIE_MAX_AGE_SECONDS,
-      httpOnly: true,
-      sameSite: 'Lax',
-      path: '/'
-    });
-  }
-}
 
 /**
  * Protects state-changing cookie-authenticated requests against Cross-Site Request Forgery (CSRF).
@@ -87,27 +67,22 @@ export function requireSameOriginCsrf(req, res, next) {
 }
 
 /**
- * Resolves the authenticated GOTI player from a persistent Turso DB session (preferred)
- * or signed session token (legacy test compatibility), via HttpOnly 'goti_session' cookie or auth headers.
+ * Resolves the authenticated GOTI player from either an HTTP Authorization header,
+ * an x-fishfight-session header, or an HTTP-Only secure 'goti_session' cookie.
  */
 export async function getAuthenticatedUser(req) {
-  const token = extractSessionToken(req);
-  if (!token) return null;
-
-  // 1. Check persistent server-side Turso / SQLite session first
-  const persistent = await FishFightAuthService.resolvePersistentSession(token);
-  if (persistent) {
-    if (persistent.linkInactive) return null;
-    return {
-      ...persistent,
-      rawToken: token
-    };
+  const authHeader = req.headers?.authorization || req.headers?.['x-fishfight-session'] || '';
+  let token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
+  if (!token && req.cookies?.goti_session) {
+    token = req.cookies.goti_session;
   }
 
-  // 2. Fallback for signed session tokens (e.g. legacy unit tests)
+  if (!token) return null;
+
   const payload = FishFightAuthService.verifySessionToken(token);
   if (!payload) return null;
 
+  // Ensure Google link is still active in database
   const link = await queryOne(
     "SELECT * FROM fish_fight_google_links WHERE player_id = ? AND google_sub = ? AND status = 'active'",
     [payload.playerId, payload.sub]
@@ -117,8 +92,7 @@ export async function getAuthenticatedUser(req) {
 
   return {
     ...payload,
-    link,
-    rawToken: token
+    link
   };
 }
 
@@ -129,7 +103,10 @@ export async function getAuthenticatedUser(req) {
 export async function requireFishFightAuth(req, res, next) {
   const user = await getAuthenticatedUser(req);
   if (!user) {
-    const token = extractSessionToken(req);
+    const authHeader = req.headers?.authorization || req.headers?.['x-fishfight-session'] || '';
+    let token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
+    if (!token && req.cookies?.goti_session) token = req.cookies.goti_session;
+
     if (!token) {
       return res.status(401).json({
         error: 'AUTH_REQUIRED',
@@ -137,20 +114,11 @@ export async function requireFishFightAuth(req, res, next) {
       });
     }
 
-    // Check if persistent session row exists whose Google link was disconnected
-    const persistentCheck = await FishFightAuthService.resolvePersistentSession(token);
-    if (persistentCheck?.linkInactive) {
-      return res.status(403).json({
-        error: 'LINK_INACTIVE',
-        message: 'Player Google link is inactive or has been disconnected'
-      });
-    }
-
     const payload = FishFightAuthService.verifySessionToken(token);
     if (!payload) {
       return res.status(401).json({
         error: 'INVALID_SESSION',
-        message: 'Session has been logged out or is invalid. Please sign in with Google.'
+        message: 'Session has expired or is invalid. Please log in again.'
       });
     }
 
@@ -158,11 +126,6 @@ export async function requireFishFightAuth(req, res, next) {
       error: 'LINK_INACTIVE',
       message: 'Player Google link is inactive or has been disconnected'
     });
-  }
-
-  // Rolling renewal of persistent cookie lifetime on active visits
-  if (req.cookies?.goti_session && user.isPersistent && user.rawToken) {
-    setPersistentSessionCookie(res, user.rawToken);
   }
 
   req.fishFightUser = user;
@@ -330,13 +293,16 @@ export function registerFishFightAuthRoutes(router) {
         tokens: tokenResponse
       });
 
-      // 6. Create persistent server-side GOTI session (Turso/SQLite) & set persistent HttpOnly cookie
-      const persistentSession = await FishFightAuthService.createPersistentSession({
-        playerId: matchedPlayer.id,
-        googleSub,
-        userAgent: req.headers?.['user-agent'] || ''
-      });
-      setPersistentSessionCookie(res, persistentSession.token);
+      // 6. Generate signed GOTI session token & set HttpOnly cookie
+      const sessionToken = FishFightAuthService.createSessionToken(matchedPlayer, googleSub);
+      if (res.setCookie) {
+        res.setCookie('goti_session', sessionToken, {
+          maxAge: 7 * 24 * 3600,
+          httpOnly: true,
+          sameSite: 'Lax',
+          path: '/'
+        });
+      }
 
       if (isBrowserRedirect) {
         res.writeHead(302, { Location: returnUrl });
@@ -404,11 +370,6 @@ export function registerFishFightAuthRoutes(router) {
         return res.status(200).json({ authenticated: false, player: null });
       }
 
-      // Rolling persistent cookie renewal on active visits
-      if (req.cookies?.goti_session && user.isPersistent && user.rawToken) {
-        setPersistentSessionCookie(res, user.rawToken);
-      }
-
       const link = await queryOne('SELECT * FROM fish_fight_google_links WHERE player_id = ?', [user.playerId]);
       const castle = await queryOne('SELECT castle_level, current_upgrade_contribution FROM water_castles WHERE user_id = ?', [user.playerId]);
       const stats = await queryOne('SELECT total_matches, wins, losses FROM fish_fight_profiles WHERE player_id = ?', [user.playerId]) || {};
@@ -420,7 +381,6 @@ export function registerFishFightAuthRoutes(router) {
 
       return res.status(200).json({
         authenticated: true,
-        persistent: Boolean(user.isPersistent),
         publicPlayerId: player.public_player_id,
         displayName: player.display_name,
         avatarUrl: player.avatar_url,
@@ -447,7 +407,6 @@ export function registerFishFightAuthRoutes(router) {
     const link = await queryOne('SELECT * FROM fish_fight_google_links WHERE player_id = ?', [user.playerId]);
     return res.status(200).json({
       authenticated: true,
-      persistent: Boolean(user.isPersistent),
       publicPlayerId: player.public_player_id,
       displayName: player.display_name,
       avatarUrl: player.avatar_url,
@@ -461,10 +420,6 @@ export function registerFishFightAuthRoutes(router) {
   // =========================================================================
   const handleLogout = async (req, res) => {
     try {
-      const token = extractSessionToken(req);
-      if (token) {
-        await FishFightAuthService.revokePersistentSession(token);
-      }
       if (res.clearCookie) {
         res.clearCookie('goti_session', { path: '/' });
       }
@@ -523,12 +478,16 @@ export function registerFishFightAuthRoutes(router) {
           [`ffg_dev_${player.id}`, player.id, sub, player.youtube_channel_id || `UC_DEV_${player.id}`, 'dev@example.com', Date.now(), Date.now()]
         );
       }
-      const persistentSession = await FishFightAuthService.createPersistentSession({
-        playerId: player.id,
-        googleSub: sub,
-        userAgent: req.headers?.['user-agent'] || ''
-      });
-      setPersistentSessionCookie(res, persistentSession.token);
+      const sessionToken = FishFightAuthService.createSessionToken(player, sub);
+
+      if (res.setCookie) {
+        res.setCookie('goti_session', sessionToken, {
+          maxAge: 7 * 24 * 3600,
+          httpOnly: true,
+          sameSite: 'Lax',
+          path: '/'
+        });
+      }
 
       const returnUrl = FishFightAuthService.sanitizeReturnUrl(req.query.return_url || req.query.returnUrl || '/', req);
       if (req.query.redirect === 'true' || req.query.redirect === '1') {

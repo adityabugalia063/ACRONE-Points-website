@@ -7,10 +7,6 @@ const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const GOOGLE_USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v3/userinfo';
 const YOUTUBE_CHANNELS_ENDPOINT = 'https://www.googleapis.com/youtube/v3/channels';
 
-// 400 days in seconds (maximum persistent cookie Max-Age supported by modern browsers per RFC 6265bis),
-// automatically renewed on authenticated visits so GOTI login remains persistent until manual logout.
-export const PERSISTENT_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 3600;
-
 const REQUIRED_SCOPES = [
   'openid',
   'email',
@@ -374,109 +370,7 @@ export class FishFightAuthService {
   }
 
   /**
-   * Hashes a raw opaque session token with SHA-256 for safe database storage.
-   */
-  static hashSessionToken(rawToken) {
-    return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
-  }
-
-  /**
-   * Creates a persistent server-side GOTI login session stored in Turso / SQLite.
-   * Sessions have no inactivity or time-based expiry and stay valid until explicit logout or revocation.
-   */
-  static async createPersistentSession({ playerId, googleSub, userAgent = '', metadata = {} }) {
-    if (!playerId) throw new Error('playerId is required for persistent session');
-    if (!googleSub) throw new Error('googleSub is required for persistent session');
-
-    const now = Date.now();
-    const sessionId = `gs_${crypto.randomUUID()}`;
-    const rawToken = `goti_${crypto.randomBytes(32).toString('base64url')}`;
-    const tokenHash = this.hashSessionToken(rawToken);
-    const userAgentHash = userAgent
-      ? crypto.createHash('sha256').update(String(userAgent).slice(0, 256)).digest('hex').slice(0, 32)
-      : '';
-
-    await execute(
-      `INSERT INTO goti_sessions (
-        id, token_hash, player_id, google_sub, created_at, last_activity_at, revoked_at, user_agent_hash, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-      [sessionId, tokenHash, playerId, googleSub, now, now, userAgentHash, JSON.stringify(metadata || {})]
-    );
-
-    return {
-      sessionId,
-      token: rawToken,
-      createdAt: now
-    };
-  }
-
-  /**
-   * Resolves a persistent server-side session from Turso / SQLite.
-   * Never expires due to inactivity, browser restarts, serverless cold starts, or Google token expiry.
-   */
-  static async resolvePersistentSession(rawToken) {
-    if (!rawToken || typeof rawToken !== 'string') return null;
-    const tokenHash = this.hashSessionToken(rawToken);
-    const session = await queryOne(
-      'SELECT * FROM goti_sessions WHERE token_hash = ? AND revoked_at IS NULL',
-      [tokenHash]
-    );
-    if (!session) return null;
-
-    const link = await queryOne(
-      "SELECT * FROM fish_fight_google_links WHERE player_id = ? AND google_sub = ? AND status = 'active'",
-      [session.player_id, session.google_sub]
-    );
-    if (!link) {
-      return { linkInactive: true, playerId: session.player_id, sub: session.google_sub };
-    }
-
-    const now = Date.now();
-    // Throttled last_activity_at heartbeat (at most once per 60s)
-    if (now - Number(session.last_activity_at || 0) > 60000) {
-      execute('UPDATE goti_sessions SET last_activity_at = ? WHERE id = ?', [now, session.id]).catch(() => {});
-    }
-
-    return {
-      sessionId: session.id,
-      playerId: session.player_id,
-      sub: session.google_sub,
-      createdAt: session.created_at,
-      lastActivityAt: now,
-      isPersistent: true,
-      link
-    };
-  }
-
-  /**
-   * Revokes a single persistent session on explicit user logout.
-   */
-  static async revokePersistentSession(rawToken) {
-    if (!rawToken || typeof rawToken !== 'string') return { revoked: false };
-    const tokenHash = this.hashSessionToken(rawToken);
-    const now = Date.now();
-    const res = await execute(
-      'UPDATE goti_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL',
-      [now, tokenHash]
-    );
-    return { revoked: Boolean(res?.rowsAffected > 0) };
-  }
-
-  /**
-   * Revokes all active persistent sessions for a player (e.g., on full account disconnect).
-   */
-  static async revokeAllPlayerSessions(playerId) {
-    if (!playerId) return { revoked: 0 };
-    const now = Date.now();
-    const res = await execute(
-      'UPDATE goti_sessions SET revoked_at = ? WHERE player_id = ? AND revoked_at IS NULL',
-      [now, playerId]
-    );
-    return { revoked: Number(res?.rowsAffected || 0) };
-  }
-
-  /**
-   * Disconnects / unlinks Google link for a player and revokes all active sessions.
+   * Disconnects / unlinks Google link for a player.
    */
   static async disconnectAccount(playerId) {
     const now = Date.now();
@@ -484,7 +378,6 @@ export class FishFightAuthService {
       "UPDATE fish_fight_google_links SET status = 'disconnected', updated_at = ? WHERE player_id = ?",
       [now, playerId]
     );
-    await this.revokeAllPlayerSessions(playerId);
     return { success: true };
   }
 }

@@ -70,8 +70,7 @@ export async function ensureDbReady() {
       // Eliminates 300+ remote SQL queries on every serverless cold start.
       try {
         const itemCheck = await client.execute('SELECT COUNT(*) as count FROM catalog_items;');
-        const combatCheck = await client.execute('SELECT COUNT(*) as count FROM fish_combat_config;');
-        await client.execute('SELECT 1 FROM goti_sessions LIMIT 1;');
+        const combatCheck = await client.execute('SELECT COUNT(*) as count FROM fish_combat_configs;');
         const itemCount = Number(itemCheck?.rows?.[0]?.count ?? 0);
         const combatCount = Number(combatCheck?.rows?.[0]?.count ?? 0);
 

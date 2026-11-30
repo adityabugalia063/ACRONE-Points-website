@@ -356,9 +356,6 @@ test('Fish Fight Auth - OAuth Callback Success, Failure, Same-Origin Cookie, CSR
 
     // Extract cookie and restore session via /api/v1/auth/me
     const cookieVal = setCookie.split(';')[0];
-    assert.ok(setCookie.includes('Max-Age=34560000'), 'Must set persistent 400-day Max-Age cookie');
-    assert.ok(setCookie.includes('Expires='), 'Must include Expires attribute for browser persistence');
-
     const meRes = await dispatch(router, {
       method: 'GET',
       url: '/api/v1/auth/me',
@@ -366,35 +363,7 @@ test('Fish Fight Auth - OAuth Callback Success, Failure, Same-Origin Cookie, CSR
     });
     assert.equal(meRes.status, 200);
     assert.equal(meRes.json.authenticated, true);
-    assert.equal(meRes.json.persistent, true);
     assert.equal(meRes.json.publicPlayerId, player.publicPlayerId);
-    assert.ok(meRes.headers['set-cookie']?.includes('Max-Age=34560000'), 'Must renew persistent cookie on active visit');
-
-    // Also works seamlessly on /api/v1/fishfight/auth/me (same session across both apps)
-    const ffMeRes = await dispatch(router, {
-      method: 'GET',
-      url: '/api/v1/fishfight/auth/me',
-      headers: { cookie: cookieVal }
-    });
-    assert.equal(ffMeRes.status, 200);
-    assert.equal(ffMeRes.json.authenticated, true);
-    assert.equal(ffMeRes.json.persistent, true);
-    assert.equal(ffMeRes.json.publicPlayerId, player.publicPlayerId);
-
-    // 3B. Simulate 90 days of inactivity and expired Google access token -> GOTI session MUST stay logged in!
-    const ninetyDaysAgo = Date.now() - 90 * 24 * 3600 * 1000;
-    await execute(
-      'UPDATE goti_sessions SET created_at = ?, last_activity_at = ? WHERE player_id = ?',
-      [ninetyDaysAgo, ninetyDaysAgo, player.id]
-    );
-    const freshRouterAfterRestart = createTestRouter();
-    const afterInactivityRes = await dispatch(freshRouterAfterRestart, {
-      method: 'GET',
-      url: '/api/v1/auth/me',
-      headers: { cookie: cookieVal }
-    });
-    assert.equal(afterInactivityRes.status, 200);
-    assert.equal(afterInactivityRes.json.authenticated, true, 'Session must survive 90+ days inactivity & router restart');
 
     // 4. CSRF blocks cross-site state-changing cookie-auth requests
     const csrfRes = await dispatch(router, {
@@ -408,34 +377,6 @@ test('Fish Fight Auth - OAuth Callback Success, Failure, Same-Origin Cookie, CSR
     });
     assert.equal(csrfRes.status, 403);
     assert.equal(csrfRes.json.error, 'CSRF_FORBIDDEN');
-
-    // 4B. Manual logout revokes server-side session and rejects subsequent requests
-    const logoutRes = await dispatch(router, {
-      method: 'POST',
-      url: '/api/v1/auth/logout',
-      headers: {
-        host: 'goti.test',
-        origin: 'https://goti.test',
-        cookie: cookieVal
-      }
-    });
-    assert.equal(logoutRes.status, 200);
-    assert.equal(logoutRes.json.success, true);
-
-    const postLogoutMe = await dispatch(router, {
-      method: 'GET',
-      url: '/api/v1/auth/me',
-      headers: { cookie: cookieVal }
-    });
-    assert.equal(postLogoutMe.status, 200);
-    assert.equal(postLogoutMe.json.authenticated, false, 'Revoked session must not authenticate');
-
-    const postLogoutFfMe = await dispatch(router, {
-      method: 'GET',
-      url: '/api/v1/fishfight/auth/me',
-      headers: { cookie: cookieVal }
-    });
-    assert.equal(postLogoutFfMe.status, 401, 'Revoked session must be rejected by Fish Fight API');
 
     // 5. Dev-login endpoints are disabled in production
     config.isProduction = true;
