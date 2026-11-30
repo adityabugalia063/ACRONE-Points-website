@@ -502,6 +502,19 @@ body {
     padding: 4px 8px !important;
     font-size: 0.72rem !important;
   }
+  .ff-battle-log-panel {
+    width: 205px !important;
+    max-height: 155px !important;
+    font-size: 0.7rem !important;
+  }
+  .ff-battle-log-header {
+    padding: 5px 8px !important;
+    font-size: 0.68rem !important;
+  }
+  .ff-log-entry {
+    padding: 4px 7px !important;
+    font-size: 0.68rem !important;
+  }
 }
 
 #ff-three-canvas {
@@ -577,6 +590,177 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
+  gap: 12px;
+}
+
+/* Left-side Live Battle Log Panel */
+.ff-hud-middle {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 10px 0;
+  pointer-events: none;
+}
+
+.ff-battle-log-panel {
+  pointer-events: auto;
+  width: 285px;
+  max-width: 34vw;
+  max-height: 300px;
+  background: rgba(9, 9, 14, 0.72);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.ff-battle-log-panel.hidden {
+  display: none;
+}
+
+.ff-battle-log-panel.collapsed .ff-battle-log-list {
+  display: none;
+}
+
+.ff-battle-log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: rgba(17, 24, 39, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #E2E8F0;
+}
+
+.ff-log-count {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38BDF8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+  padding: 1px 7px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.ff-log-collapse-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #CBD5E1;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ff-log-collapse-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #FFF;
+}
+
+.ff-battle-log-list {
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.35) transparent;
+}
+
+.ff-battle-log-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.ff-battle-log-list::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+}
+
+.ff-log-entry {
+  font-size: 0.76rem;
+  line-height: 1.38;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 3px solid #475569;
+  color: #E2E8F0;
+  word-break: break-word;
+}
+
+.ff-log-entry.round {
+  background: rgba(245, 158, 11, 0.12);
+  border-left-color: #F59E0B;
+  color: #FDE68A;
+  font-weight: 800;
+  text-align: center;
+  letter-spacing: 0.05em;
+}
+
+.ff-log-entry.attack-t1 {
+  border-left-color: #38BDF8;
+}
+
+.ff-log-entry.attack-t2 {
+  border-left-color: #F43F5E;
+}
+
+.ff-log-entry.special {
+  background: rgba(139, 92, 246, 0.14);
+  border-left-color: #A78BFA;
+}
+
+.ff-log-entry.combo {
+  background: rgba(250, 204, 21, 0.14);
+  border-left-color: #FACC15;
+  color: #FEF08A;
+}
+
+.ff-log-entry.ko {
+  background: rgba(239, 68, 68, 0.16);
+  border-left-color: #EF4444;
+}
+
+.ff-log-entry.victory {
+  background: rgba(16, 185, 129, 0.18);
+  border-left-color: #10B981;
+  color: #A7F3D0;
+  font-weight: 700;
+}
+
+.ff-log-entry.system {
+  color: #94A3B8;
+  font-style: italic;
+}
+
+.ff-log-dmg {
+  color: #FB7185;
+  font-weight: 800;
+}
+
+.ff-log-heal {
+  color: #34D399;
+  font-weight: 800;
+}
+
+.ff-log-t1 {
+  color: #38BDF8;
+  font-weight: 700;
+}
+
+.ff-log-t2 {
+  color: #FB7185;
+  font-weight: 700;
 }
 
 .ff-ticker {

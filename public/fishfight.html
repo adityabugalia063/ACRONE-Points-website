@@ -10,8 +10,8 @@
   <link rel="preload" href="/assets/fonts/rajdhani-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
 
   <!-- Core Main Website Stylesheet + Fish Fight Custom Additions -->
-  <link rel="stylesheet" href="/css/app.css?v=4.0">
-  <link rel="stylesheet" href="/css/fishfight.css?v=4.0">
+  <link rel="stylesheet" href="/css/app.css?v=4.1">
+  <link rel="stylesheet" href="/css/fishfight.css?v=4.1">
   <link rel="icon" type="image/svg+xml" href="/assets/badges/first_catch.svg">
 
   <!-- Three.js Library -->
@@ -715,6 +715,22 @@
               </div>
             </div>
 
+            <!-- Left-Side Live Battle Log -->
+            <div class="ff-hud-middle">
+              <aside id="ff-battle-log-panel" class="ff-battle-log-panel" aria-label="Live Battle Log">
+                <div class="ff-battle-log-header">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span>📜 BATTLE LOG</span>
+                    <span id="ff-log-count" class="ff-log-count">0</span>
+                  </div>
+                  <button type="button" id="ff-log-collapse-btn" class="ff-log-collapse-btn" title="Collapse/Expand Log">−</button>
+                </div>
+                <div id="ff-battle-log-list" class="ff-battle-log-list">
+                  <div class="ff-log-entry system">Waiting for battle events...</div>
+                </div>
+              </aside>
+            </div>
+
             <div class="ff-hud-bottom">
               <div id="event-ticker" class="ff-ticker">
                 Battle is commencing... Lineups locked!
@@ -724,6 +740,7 @@
                 <button class="ff-speed-btn active" data-speed="1.0">1x</button>
                 <button class="ff-speed-btn" data-speed="2.0">2x</button>
                 <button class="ff-speed-btn" data-speed="skip">Skip</button>
+                <button id="log-toggle-btn" class="ff-speed-btn active" title="Toggle Battle Log" style="padding:6px 10px;">📜</button>
                 <button id="sound-toggle-btn" class="ff-speed-btn" title="Toggle Sound" style="padding:6px 10px;">🔊</button>
                 <button id="fullscreen-toggle-btn" class="ff-speed-btn" title="Toggle Fullscreen" style="padding:6px 10px;">⛶</button>
                 <button id="orientation-toggle-btn" class="ff-speed-btn ff-mobile-rotate-btn" title="Toggle Mobile Rotation" style="padding:6px 10px;">🔄</button>
@@ -752,6 +769,6 @@
   </div>
 
   <!-- Main Fish Fight Application Script -->
-  <script type="module" src="/js/fishfight-app.js?v=4.0"></script>
+  <script type="module" src="/js/fishfight-app.js?v=4.1"></script>
 </body>
 </html>

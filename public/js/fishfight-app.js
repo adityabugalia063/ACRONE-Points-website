@@ -341,6 +341,23 @@ class FishFightApp {
       });
     }
 
+    // Left-side Battle Log toggle & collapse buttons
+    const logToggleBtn = document.getElementById('log-toggle-btn');
+    const logPanel = document.getElementById('ff-battle-log-panel');
+    const logCollapseBtn = document.getElementById('ff-log-collapse-btn');
+    if (logToggleBtn && logPanel) {
+      logToggleBtn.addEventListener('click', () => {
+        const isHidden = logPanel.classList.toggle('hidden');
+        logToggleBtn.classList.toggle('active', !isHidden);
+      });
+    }
+    if (logCollapseBtn && logPanel) {
+      logCollapseBtn.addEventListener('click', () => {
+        const isCollapsed = logPanel.classList.toggle('collapsed');
+        logCollapseBtn.innerText = isCollapsed ? '+' : '−';
+      });
+    }
+
     // Fullscreen toggle
     const fsBtn = document.getElementById('fullscreen-toggle-btn');
     if (fsBtn) {
@@ -826,9 +843,14 @@ class FishFightApp {
       viewId = 'view-auth-required';
     }
     if (viewId !== 'view-arena') {
+      if (this.arena?.pauseRendering) {
+        this.arena.pauseRendering();
+      }
       if (screen.orientation && screen.orientation.unlock) {
         try { screen.orientation.unlock(); } catch (e) {}
       }
+    } else if (this.arena?.resumeRendering) {
+      this.arena.resumeRendering();
     }
     document.querySelectorAll('.ff-view').forEach(v => v.classList.remove('active'));
     const target = document.getElementById(viewId);
@@ -1374,6 +1396,7 @@ class FishFightApp {
         );
       }
       this.arena.setSpeed(1.0);
+      this.clearBattleLog();
 
       // Real slot lineups from server snapshot
       const p1Slots = replayRes.p1TeamSlots?.length ? replayRes.p1TeamSlots : [];
@@ -1391,6 +1414,124 @@ class FishFightApp {
     }
   }
 
+  clearBattleLog() {
+    this._battleLogCount = 0;
+    const list = document.getElementById('ff-battle-log-list');
+    const countEl = document.getElementById('ff-log-count');
+    if (list) list.innerHTML = '';
+    if (countEl) countEl.innerText = '0';
+  }
+
+  formatFishLogName(battleId) {
+    if (!battleId) return 'Fish';
+    const entity = this.arena?.entities?.get(battleId);
+    const label = this.escapeHtml(entity?.name || battleId);
+    const isT1 = String(battleId).startsWith('team1_');
+    return `<span class="${isT1 ? 'ff-log-t1' : 'ff-log-t2'}">${label}</span>`;
+  }
+
+  appendBattleLogEntry(cls, html, skipCount = false) {
+    const list = document.getElementById('ff-battle-log-list');
+    if (!list) return;
+    const item = document.createElement('div');
+    item.className = `ff-log-entry ${cls}`.trim();
+    item.innerHTML = html;
+    list.appendChild(item);
+
+    // Cap DOM nodes for long battles to keep UI ultra fast
+    while (list.children.length > 120) {
+      list.removeChild(list.firstChild);
+    }
+    list.scrollTop = list.scrollHeight;
+
+    if (!skipCount) {
+      this._battleLogCount = (this._battleLogCount || 0) + 1;
+      const countEl = document.getElementById('ff-log-count');
+      if (countEl) countEl.innerText = String(this._battleLogCount);
+    }
+  }
+
+  appendBattleLog(event) {
+    if (!event) return;
+    const p = event.payload || {};
+
+    if (event.eventType === 'battle_start') {
+      const p1 = this.escapeHtml(p.player1?.name || 'Team 1');
+      const p2 = this.escapeHtml(p.player2?.name || 'Team 2');
+      this.appendBattleLogEntry('system', `⚔️ <span class="ff-log-t1">${p1}</span> vs <span class="ff-log-t2">${p2}</span>`);
+      return;
+    }
+
+    if (event.eventType === 'round_start') {
+      this.appendBattleLogEntry('round', `ROUND ${event.roundNumber} / 5`);
+      return;
+    }
+
+    if (event.eventType === 'normal_attack') {
+      const isT1 = String(p.actorBattleId || '').startsWith('team1_');
+      const dmg = p.damageDealt ?? p.damage ?? 0;
+      const crit = p.isCrit ? ' 💥CRIT' : '';
+      const shield = p.absorbedByShield > 0 ? ` (🛡️${p.absorbedByShield})` : '';
+      const ko = p.knockout ? ' 💀 <strong>KO!</strong>' : '';
+      const cls = p.knockout ? 'ko' : (isT1 ? 'attack-t1' : 'attack-t2');
+      this.appendBattleLogEntry(
+        cls,
+        `${this.formatFishLogName(p.actorBattleId)} → ${this.formatFishLogName(p.targetBattleId)} <span class="ff-log-dmg">-${dmg}${crit}</span>${shield}${ko}`
+      );
+      return;
+    }
+
+    if (event.eventType === 'special_ability') {
+      const abName = this.escapeHtml(p.name || p.abilityName || 'Special');
+      const effects = Array.isArray(p.effects) ? p.effects : [];
+      const summary = effects.map(eff => {
+        if (eff.type === 'heal') return `${this.formatFishLogName(eff.target)} <span class="ff-log-heal">+${eff.amount || 0} HP</span>`;
+        if (eff.type === 'shield') return `${this.formatFishLogName(eff.target)} 🛡️+${eff.amount || 0}`;
+        const d = eff.damageDealt ?? eff.damage ?? 0;
+        return `${this.formatFishLogName(eff.target)} <span class="ff-log-dmg">-${d}</span>${eff.knockout ? ' 💀KO!' : ''}`;
+      }).join(', ');
+      this.appendBattleLogEntry(
+        'special',
+        `✨ ${this.formatFishLogName(p.actorBattleId)} used <strong>${abName}</strong>${summary ? ': ' + summary : ''}`
+      );
+      return;
+    }
+
+    if (event.eventType === 'combo_activation' || event.eventType === 'combo_ability') {
+      const cName = this.escapeHtml(p.name || p.comboName || 'Dual Synergy');
+      const effects = Array.isArray(p.effects) ? p.effects : [];
+      const summary = effects.map(eff => {
+        if (eff.type === 'heal') return `${this.formatFishLogName(eff.target)} <span class="ff-log-heal">+${eff.amount || 0} HP</span>`;
+        if (eff.type === 'shield') return `${this.formatFishLogName(eff.target)} 🛡️+${eff.amount || 0}`;
+        const d = eff.damageDealt ?? eff.damage ?? 0;
+        return `${this.formatFishLogName(eff.target)} <span class="ff-log-dmg">-${d}</span>${eff.knockout ? ' 💀KO!' : ''}`;
+      }).join(', ');
+      this.appendBattleLogEntry(
+        'combo',
+        `⚡ <strong>${cName}</strong> (${this.formatFishLogName(p.actorBattleId)} + ${this.formatFishLogName(p.partnerBattleId)})${summary ? ' → ' + summary : ''}`
+      );
+      return;
+    }
+
+    if (event.eventType === 'round_end') {
+      this.appendBattleLogEntry(
+        'system',
+        `R${event.roundNumber} End — Alive: <span class="ff-log-t1">${p.team1LivingCount ?? '?'}</span> vs <span class="ff-log-t2">${p.team2LivingCount ?? '?'}</span>`,
+        true
+      );
+      return;
+    }
+
+    if (event.eventType === 'battle_end') {
+      const resLabel = p.result === 'p1_win'
+        ? `🏆 <span class="ff-log-t1">${this.escapeHtml(this.currentMatchMeta?.player1DisplayName || 'Team 1')}</span> Wins!`
+        : (p.result === 'p2_win'
+          ? `🏆 <span class="ff-log-t2">${this.escapeHtml(this.currentMatchMeta?.player2DisplayName || 'Team 2')}</span> Wins!`
+          : '⚖️ Stalemate Draw!');
+      this.appendBattleLogEntry('victory', resLabel);
+    }
+  }
+
   handleLiveEvent(event) {
     const ticker = document.getElementById('event-ticker');
     const roundBadge = document.getElementById('round-badge');
@@ -1398,6 +1539,8 @@ class FishFightApp {
     if (roundBadge && event.roundNumber > 0) {
       roundBadge.innerText = `ROUND ${event.roundNumber} / 5`;
     }
+
+    this.appendBattleLog(event);
 
     const resolveFishLabel = (battleId) => {
       if (!battleId) return 'Fish';
