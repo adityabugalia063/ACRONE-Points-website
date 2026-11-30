@@ -200,7 +200,7 @@ test('Fish Fight Auth - Session Token, /auth/me & Disconnect Protocol', async ()
     email: 'hero@example.com'
   });
 
-  // 1. Create and verify session token
+  // 1. Create and verify persistent session token (non-expiring unless user logs out)
   const token = FishFightAuthService.createSessionToken(player, googleSub);
   assert.ok(token);
 
@@ -208,6 +208,7 @@ test('Fish Fight Auth - Session Token, /auth/me & Disconnect Protocol', async ()
   assert.equal(verified.playerId, player.id);
   assert.equal(verified.sub, googleSub);
   assert.equal(verified.displayName, 'SessionHero');
+  assert.equal(verified.exp, undefined, 'Default persistent login token must not expire automatically');
 
   // 2. GET /api/v1/fishfight/auth/me without token -> 401
   const unauthRes = await dispatch(router, {
@@ -351,10 +352,11 @@ test('Fish Fight Auth - OAuth Callback Success, Failure, Same-Origin Cookie, CSR
     assert.ok(!okCbRes.headers.location.includes('session='), 'Session token must never be passed in URL');
     const setCookie = okCbRes.headers['set-cookie'];
     assert.ok(setCookie && setCookie.includes('goti_session='), 'Must set goti_session cookie');
+    assert.ok(setCookie.includes('Max-Age=34560000'), 'Persistent session cookie must use 400-day Max-Age');
     assert.ok(setCookie.includes('HttpOnly'));
     assert.ok(setCookie.includes('SameSite=Lax'));
 
-    // Extract cookie and restore session via /api/v1/auth/me
+    // Extract cookie and restore session via /api/v1/auth/me (must also slide/refresh persistent cookie)
     const cookieVal = setCookie.split(';')[0];
     const meRes = await dispatch(router, {
       method: 'GET',
@@ -364,6 +366,11 @@ test('Fish Fight Auth - OAuth Callback Success, Failure, Same-Origin Cookie, CSR
     assert.equal(meRes.status, 200);
     assert.equal(meRes.json.authenticated, true);
     assert.equal(meRes.json.publicPlayerId, player.publicPlayerId);
+    assert.equal(meRes.headers['cache-control'], 'no-store, private');
+    assert.ok(
+      meRes.headers['set-cookie']?.includes('goti_session=') && meRes.headers['set-cookie']?.includes('Max-Age=34560000'),
+      '/api/v1/auth/me must renew the persistent session cookie on active visits'
+    );
 
     // 4. CSRF blocks cross-site state-changing cookie-auth requests
     const csrfRes = await dispatch(router, {

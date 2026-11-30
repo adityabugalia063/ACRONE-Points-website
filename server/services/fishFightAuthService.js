@@ -14,6 +14,9 @@ const REQUIRED_SCOPES = [
   'https://www.googleapis.com/auth/youtube.readonly'
 ].join(' ');
 
+// 400 days in seconds (maximum RFC6265bis / Chromium cookie lifetime; refreshed on visit)
+export const PERSISTENT_SESSION_MAX_AGE_SECONDS = 400 * 24 * 3600;
+
 /**
  * Encrypts sensitive string payload using AES-256-GCM.
  */
@@ -307,9 +310,10 @@ export class FishFightAuthService {
   }
 
   /**
-   * Generates a signed session token for Fish Fight authenticated operations.
+   * Generates a signed session token for GOTI / Fish Fight authenticated operations.
+   * Defaults to non-expiring (stays signed in until the user explicitly logs out or disconnects).
    */
-  static createSessionToken(player, googleSub, expiresInSeconds = 7 * 24 * 3600) {
+  static createSessionToken(player, googleSub, expiresInSeconds = null) {
     const secret = this.getSessionSecret();
     const payload = {
       sub: googleSub,
@@ -317,9 +321,11 @@ export class FishFightAuthService {
       publicPlayerId: player.public_player_id || player.publicPlayerId,
       displayName: player.display_name || player.displayName,
       avatarUrl: player.avatar_url || player.avatarUrl,
-      iat: Math.floor(Date.now() / 1000),
-      exp: Math.floor(Date.now() / 1000) + expiresInSeconds
+      iat: Math.floor(Date.now() / 1000)
     };
+    if (typeof expiresInSeconds === 'number' && Number.isFinite(expiresInSeconds)) {
+      payload.exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
+    }
 
     const header = { alg: 'HS256', typ: 'JWT' };
     const encodedHeader = Buffer.from(JSON.stringify(header)).toString('base64url');
@@ -360,7 +366,7 @@ export class FishFightAuthService {
     try {
       const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
       const now = Math.floor(Date.now() / 1000);
-      if (payload.exp && payload.exp < now) {
+      if (payload.exp !== undefined && payload.exp !== null && payload.exp < now) {
         return null;
       }
       return payload;

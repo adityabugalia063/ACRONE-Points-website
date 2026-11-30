@@ -1,7 +1,18 @@
-import { FishFightAuthService } from '../services/fishFightAuthService.js';
+import { FishFightAuthService, PERSISTENT_SESSION_MAX_AGE_SECONDS } from '../services/fishFightAuthService.js';
 import { queryOne, execute } from '../db/index.js';
 import { config } from '../config.js';
 import { publicRateLimiter } from '../middleware/rateLimiter.js';
+
+function setPersistentSessionCookie(res, sessionToken) {
+  if (res.setCookie) {
+    res.setCookie('goti_session', sessionToken, {
+      maxAge: PERSISTENT_SESSION_MAX_AGE_SECONDS,
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/'
+    });
+  }
+}
 
 /**
  * Protects state-changing cookie-authenticated requests against Cross-Site Request Forgery (CSRF).
@@ -293,16 +304,10 @@ export function registerFishFightAuthRoutes(router) {
         tokens: tokenResponse
       });
 
-      // 6. Generate signed GOTI session token & set HttpOnly cookie
+      // 6. Generate persistent signed GOTI session token & set HttpOnly cookie
       const sessionToken = FishFightAuthService.createSessionToken(matchedPlayer, googleSub);
-      if (res.setCookie) {
-        res.setCookie('goti_session', sessionToken, {
-          maxAge: 7 * 24 * 3600,
-          httpOnly: true,
-          sameSite: 'Lax',
-          path: '/'
-        });
-      }
+      setPersistentSessionCookie(res, sessionToken);
+      res.setHeader('Cache-Control', 'no-store, private');
 
       if (isBrowserRedirect) {
         res.writeHead(302, { Location: returnUrl });
@@ -357,6 +362,7 @@ export function registerFishFightAuthRoutes(router) {
   // =========================================================================
   const handleAuthMe = async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, private');
       const user = await getAuthenticatedUser(req);
       if (!user) {
         return res.status(200).json({
@@ -365,19 +371,29 @@ export function registerFishFightAuthRoutes(router) {
         });
       }
 
-      const player = await queryOne('SELECT * FROM players WHERE id = ?', [user.playerId]);
+      const [player, castle, stats, fishRow] = await Promise.all([
+        queryOne('SELECT * FROM players WHERE id = ?', [user.playerId]),
+        queryOne('SELECT castle_level, current_upgrade_contribution FROM water_castles WHERE user_id = ?', [user.playerId]),
+        queryOne('SELECT total_matches, wins, losses FROM fish_fight_profiles WHERE player_id = ?', [user.playerId]),
+        queryOne("SELECT COALESCE(SUM(quantity), 0) as total FROM player_inventory WHERE player_id = ? AND item_id LIKE 'fish_%' AND quantity > 0", [user.playerId])
+      ]);
+
       if (!player) {
         return res.status(200).json({ authenticated: false, player: null });
       }
 
-      const link = await queryOne('SELECT * FROM fish_fight_google_links WHERE player_id = ?', [user.playerId]);
-      const castle = await queryOne('SELECT castle_level, current_upgrade_contribution FROM water_castles WHERE user_id = ?', [user.playerId]);
-      const stats = await queryOne('SELECT total_matches, wins, losses FROM fish_fight_profiles WHERE player_id = ?', [user.playerId]) || {};
-      const wins = Number(stats.wins || 0);
-      const losses = Number(stats.losses || 0);
-      const total = Number(stats.total_matches || (wins + losses));
+      // Sliding session renewal: refresh persistent cookie lifetime on visit (also upgrades legacy 7-day tokens)
+      if (req.cookies?.goti_session) {
+        const refreshedToken = FishFightAuthService.createSessionToken(player, user.sub);
+        setPersistentSessionCookie(res, refreshedToken);
+      }
+
+      const link = user.link;
+      const safeStats = stats || {};
+      const wins = Number(safeStats.wins || 0);
+      const losses = Number(safeStats.losses || 0);
+      const total = Number(safeStats.total_matches || (wins + losses));
       const winRatePercent = total > 0 ? Math.round((wins / total) * 1000) / 10 : 0;
-      const fishRow = await queryOne("SELECT COALESCE(SUM(quantity), 0) as total FROM player_inventory WHERE player_id = ? AND item_id LIKE 'fish_%' AND quantity > 0", [user.playerId]);
 
       return res.status(200).json({
         authenticated: true,
@@ -402,9 +418,16 @@ export function registerFishFightAuthRoutes(router) {
 
   router.get('/api/v1/auth/me', publicRateLimiter, handleAuthMe);
   router.get('/api/v1/fishfight/auth/me', publicRateLimiter, requireFishFightAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, private');
     const user = req.fishFightUser;
     const player = await queryOne('SELECT * FROM players WHERE id = ?', [user.playerId]);
-    const link = await queryOne('SELECT * FROM fish_fight_google_links WHERE player_id = ?', [user.playerId]);
+    if (!player) {
+      return res.status(401).json({ error: 'PLAYER_NOT_FOUND', message: 'Player account not found' });
+    }
+    if (req.cookies?.goti_session) {
+      setPersistentSessionCookie(res, FishFightAuthService.createSessionToken(player, user.sub));
+    }
+    const link = user.link;
     return res.status(200).json({
       authenticated: true,
       publicPlayerId: player.public_player_id,
@@ -420,6 +443,7 @@ export function registerFishFightAuthRoutes(router) {
   // =========================================================================
   const handleLogout = async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, private');
       if (res.clearCookie) {
         res.clearCookie('goti_session', { path: '/' });
       }
@@ -479,15 +503,7 @@ export function registerFishFightAuthRoutes(router) {
         );
       }
       const sessionToken = FishFightAuthService.createSessionToken(player, sub);
-
-      if (res.setCookie) {
-        res.setCookie('goti_session', sessionToken, {
-          maxAge: 7 * 24 * 3600,
-          httpOnly: true,
-          sameSite: 'Lax',
-          path: '/'
-        });
-      }
+      setPersistentSessionCookie(res, sessionToken);
 
       const returnUrl = FishFightAuthService.sanitizeReturnUrl(req.query.return_url || req.query.returnUrl || '/', req);
       if (req.query.redirect === 'true' || req.query.redirect === '1') {

@@ -97,13 +97,21 @@ async function checkAuthSession() {
     }
   } catch (_) {}
 
-  // 2. Fetch authenticated user profile (reuse early head prefetch if available)
+  // 2. Fetch authenticated user profile (reuse early head prefetch if available, retry once on transient failure)
   try {
     const earlyPromise = window.__EARLY_AUTH_PROMISE;
     window.__EARLY_AUTH_PROMISE = null;
-    const res = (earlyPromise ? await earlyPromise : null) || await fetch('/api/v1/auth/me', {
-      credentials: 'same-origin'
+    let res = (earlyPromise ? await earlyPromise : null) || await fetch('/api/v1/auth/me', {
+      credentials: 'same-origin',
+      cache: 'no-store'
     });
+    if (!res || res.status >= 500) {
+      await new Promise((r) => setTimeout(r, 400));
+      res = await fetch('/api/v1/auth/me', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+      });
+    }
     if (res.ok) {
       const data = await res.json();
       if (data.authenticated) {

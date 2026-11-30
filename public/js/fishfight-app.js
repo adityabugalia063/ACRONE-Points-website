@@ -720,10 +720,18 @@ class FishFightApp {
     try {
       const earlyPromise = window.__EARLY_FF_AUTH_PROMISE;
       window.__EARLY_FF_AUTH_PROMISE = null;
-      const res = (earlyPromise ? await earlyPromise : null) || await fetch('/api/v1/auth/me', {
-        credentials: 'same-origin'
+      let res = (earlyPromise ? await earlyPromise : null) || await fetch('/api/v1/auth/me', {
+        credentials: 'same-origin',
+        cache: 'no-store'
       });
-      if (res.ok) {
+      if (!res || res.status >= 500) {
+        await new Promise((r) => setTimeout(r, 400));
+        res = await fetch('/api/v1/auth/me', {
+          credentials: 'same-origin',
+          cache: 'no-store'
+        });
+      }
+      if (res && res.ok) {
         const data = await res.json();
         if (data && data.authenticated && data.publicPlayerId) {
           this.currentUser = data;

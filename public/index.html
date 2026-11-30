@@ -26,7 +26,7 @@
   <script>
     (function() {
       try {
-        window.__EARLY_AUTH_PROMISE = fetch('/api/v1/auth/me', { credentials: 'same-origin' }).catch(function() { return null; });
+        window.__EARLY_AUTH_PROMISE = fetch('/api/v1/auth/me', { credentials: 'same-origin', cache: 'no-store' }).catch(function() { return null; });
         var p = window.location.pathname;
         if (p.startsWith('/u/') && p.length > 3) {
           document.documentElement.classList.add('route-profile');

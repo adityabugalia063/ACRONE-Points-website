@@ -18,7 +18,7 @@
 
   <!-- Early parallel auth prefetch so session restoration overlaps JS parsing -->
   <script>
-    window.__EARLY_FF_AUTH_PROMISE = fetch('/api/v1/auth/me', { credentials: 'same-origin' }).catch(function() { return null; });
+    window.__EARLY_FF_AUTH_PROMISE = fetch('/api/v1/auth/me', { credentials: 'same-origin', cache: 'no-store' }).catch(function() { return null; });
   </script>
 </head>
 <body>
