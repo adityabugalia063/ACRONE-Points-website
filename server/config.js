@@ -50,7 +50,11 @@ export const config = {
   siteBaseUrl: process.env.SITE_BASE_URL || 'http://localhost:3000',
   allowIndexing: process.env.ALLOW_SEARCH_INDEXING === 'true',
   corsOrigins: process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',') : ['*'],
-  publicStaticDir: path.resolve(__dirname, '../public')
+  publicStaticDir: path.resolve(__dirname, '../public'),
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  googleRedirectUri: process.env.GOOGLE_REDIRECT_URI || `${process.env.SITE_BASE_URL || 'http://localhost:3000'}/fishfight/auth/callback`,
+  fishFightSessionSecret: process.env.FISH_FIGHT_SESSION_SECRET || 'ff_session_secret_change_in_prod_88223311'
 };
 
 /**

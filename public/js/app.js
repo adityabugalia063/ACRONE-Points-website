@@ -95,13 +95,23 @@ function handlePopState() {
 function handleLinkClick(e) {
   const link = e.target.closest('a[href^="/"]');
   if (link && !link.target && !e.ctrlKey && !e.metaKey) {
+    const href = link.getAttribute('href') || '';
+    // Standalone pages like /fishfight and /api routes must bypass SPA routing
+    if (href === '/fishfight' || href.startsWith('/fishfight/') || href.startsWith('/api/')) {
+      return;
+    }
     e.preventDefault();
-    const href = link.getAttribute('href');
     navigate(href, true);
   }
 }
 
 function navigate(urlPath, pushState = true) {
+  // Standalone pages like /fishfight must perform full browser load
+  if (urlPath === '/fishfight' || urlPath.startsWith('/fishfight/')) {
+    window.location.href = urlPath;
+    return;
+  }
+
   state.currentRoute = urlPath;
   if (pushState) {
     window.history.pushState({}, '', urlPath);
@@ -142,7 +152,7 @@ function navigate(urlPath, pushState = true) {
 
     const playerChanged = state.publicPlayerId !== newPlayerId;
     state.publicPlayerId = newPlayerId;
-    state.activeTab = ['water-castle', 'fish', 'mining', 'chest', 'achievements'].includes(newTab)
+    state.activeTab = ['water-castle', 'fish', 'mining', 'chest', 'achievements', 'fishfight'].includes(newTab)
       ? newTab
       : 'overview';
 
@@ -585,10 +595,116 @@ function loadCurrentTab() {
     loadWaterCastleSection(state.publicPlayerId);
   } else if (state.activeTab === 'achievements') {
     loadAchievements(state.publicPlayerId);
+  } else if (state.activeTab === 'fishfight') {
+    loadFishFightSection(state.publicPlayerId);
   } else {
     loadCollectionCategory(state.publicPlayerId, state.activeTab);
   }
   updateActiveTabButton();
+}
+
+async function loadFishFightSection(publicPlayerId) {
+  const tabContent = document.getElementById('tab-content');
+  if (!tabContent) return;
+
+  const toolbar = document.getElementById('filter-toolbar');
+  if (toolbar) toolbar.style.display = 'none';
+
+  tabContent.innerHTML = `
+    <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:32px;text-align:center;">
+      <div class="pulse-dot" style="margin: 0 auto 16px; background:var(--accent-crimson);width:16px;height:16px;"></div>
+      <p style="color:var(--text-muted);">Loading Fish Fight Combat Standings...</p>
+    </div>
+  `;
+
+  try {
+    const res = await fetch(`/api/v1/fishfight/players/${publicPlayerId}/profile`);
+    if (!res.ok) throw new Error('Could not load profile');
+    const data = await res.json();
+
+    const stats = data.stats || {};
+    const aura = data.castleAuraPercent || 0;
+    const recent = data.recentMatches || [];
+
+    const recentRows = recent.length > 0
+      ? recent.map(m => {
+          const isWin = m.outcome === 'win';
+          const isDraw = m.outcome === 'draw';
+          const badgeColor = isDraw ? '#F59E0B' : (isWin ? '#10B981' : '#EF4444');
+          const outcomeLabel = isDraw ? 'DRAW' : (isWin ? 'VICTORY' : 'DEFEAT');
+
+          return `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);margin-bottom:10px;">
+              <div>
+                <span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:0.75rem;font-weight:800;background:${badgeColor}22;color:${badgeColor};border:1px solid ${badgeColor}44;margin-right:8px;">
+                  ${outcomeLabel}
+                </span>
+                <strong style="color:#F4F4F6;font-size:0.95rem;">vs ${escapeHtml(m.opponent?.displayName || 'Challenger')}</strong>
+                <span style="color:var(--text-muted);font-size:0.8rem;margin-left:8px;">(${m.totalRounds} rounds)</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <span style="color:var(--text-muted);font-size:0.8rem;">${formatTimeAgo(m.completedAt)}</span>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `<div style="text-align:center;padding:30px;color:var(--text-muted);font-size:0.9rem;">No completed Fish Fight matches yet. Type <code>!fishfight 500</code> or <code>!ff 500</code> in stream chat to challenge!</div>`;
+
+    tabContent.innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr;gap:24px;">
+        <!-- Standings Banner Card -->
+        <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:28px;position:relative;overflow:hidden;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+                <h3 style="font-size:1.4rem;font-weight:900;">⚔️ Fish Fight Arena Record</h3>
+                <span style="background:rgba(216,60,83,0.15);color:#F87171;border:1px solid rgba(216,60,83,0.3);padding:2px 8px;border-radius:9999px;font-size:0.75rem;font-weight:800;">SEASON 1</span>
+              </div>
+              <div style="font-size:0.85rem;color:var(--text-secondary);">
+                🏰 Water Castle Level ${data.castleLevel} provides <strong>+${aura}% Aura</strong> to outgoing attack damage, defense, and healing.
+              </div>
+            </div>
+          </div>
+
+          <!-- Metrics Row -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:12px;">
+            <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px;text-align:center;">
+              <span style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Win Rate</span>
+              <div style="font-size:1.6rem;font-weight:900;color:#10B981;margin-top:4px;">${stats.winRatePercent || 0}%</div>
+            </div>
+            <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px;text-align:center;">
+              <span style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Wins</span>
+              <div style="font-size:1.6rem;font-weight:900;color:#F4F4F6;margin-top:4px;">${stats.wins || 0}</div>
+            </div>
+            <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px;text-align:center;">
+              <span style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Losses</span>
+              <div style="font-size:1.6rem;font-weight:900;color:var(--text-muted);margin-top:4px;">${stats.losses || 0}</div>
+            </div>
+            <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px;text-align:center;">
+              <span style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Current Streak</span>
+              <div style="font-size:1.6rem;font-weight:900;color:#F59E0B;margin-top:4px;">🔥 ${stats.currentStreak || 0}</div>
+            </div>
+            <div style="background:rgba(0,0,0,0.3);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:14px;text-align:center;">
+              <span style="font-size:0.75rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Longest Streak</span>
+              <div style="font-size:1.6rem;font-weight:900;color:#38BDF8;margin-top:4px;">🏆 ${stats.longestStreak || 0}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Battles List -->
+        <div>
+          <h4 style="font-size:1.1rem;margin-bottom:14px;">Recent Arena Battles</h4>
+          <div>${recentRows}</div>
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    tabContent.innerHTML = `
+      <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);padding:32px;text-align:center;">
+        <p style="color:#EF4444;font-size:0.95rem;">Failed to load Fish Fight profile: ${escapeHtml(err.message)}</p>
+      </div>
+    `;
+  }
 }
 
 async function loadCollectionCategory(publicPlayerId, category, showLoading = true) {
@@ -812,6 +928,9 @@ function renderProfileShell() {
         <button class="tab-btn" data-tab="achievements" onclick="switchTab('achievements')" onmouseenter="prefetchAchievements(state.publicPlayerId)" onfocus="prefetchAchievements(state.publicPlayerId)">
           🏆 Achievements
         </button>
+        <button class="tab-btn" data-tab="fishfight" onclick="switchTab('fishfight')">
+          ⚔️ Fish Fight
+        </button>
       `;
     }
   } else {
@@ -885,6 +1004,9 @@ function renderProfileShell() {
             </button>
             <button class="tab-btn" data-tab="achievements" onclick="switchTab('achievements')" onmouseenter="prefetchAchievements(state.publicPlayerId)" onfocus="prefetchAchievements(state.publicPlayerId)">
               🏆 Achievements
+            </button>
+            <button class="tab-btn" data-tab="fishfight" onclick="switchTab('fishfight')">
+              ⚔️ Fish Fight
             </button>
           </nav>
           <section id="tab-content"></section>

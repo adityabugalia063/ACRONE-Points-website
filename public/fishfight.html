@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GOTI Fish Fight — 5v5 3D Aquatic Tactical Battle</title>
+  <meta name="description" content="Command your 5-fish armada in real-time 3D tactical battles powered by live GOTI fish stats and Water Castle Aura.">
+
+  <!-- Preload Critical Heading Font -->
+  <link rel="preload" href="/assets/fonts/rajdhani-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
+
+  <!-- Core Main Website Stylesheet + Fish Fight Custom Additions -->
+  <link rel="stylesheet" href="/css/app.css?v=3.6">
+  <link rel="stylesheet" href="/css/fishfight.css">
+  <link rel="icon" type="image/svg+xml" href="/assets/badges/first_catch.svg">
+
+  <!-- Three.js Library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <div id="app">
+
+    <!-- 1. Header Navigation (Matches Main Website 100%) -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="/" class="brand-logo">
+          <div class="brand-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="2.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </div>
+          <div>
+            <span class="brand-text-accent">COLLECTION</span>
+            <span class="brand-text-secondary" style="font-size:0.85rem;margin-left:4px;color:var(--text-muted);">/ FISH FIGHT</span>
+          </div>
+        </a>
+
+        <div style="display:flex;align-items:center;gap:12px;">
+          <a href="/" style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:700;color:var(--text-secondary);background:var(--bg-card);border:1px solid var(--border-subtle);padding:6px 14px;border-radius:20px;text-decoration:none;transition:all 0.2s ease;">
+            ← Collection Hub
+          </a>
+          <div id="auth-pill" class="ff-auth-pill">
+            <span>Connecting...</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="container page-main" id="main-content" style="padding-top: 24px; padding-bottom: 48px;">
+
+      <!-- ====================================================================
+           View 0: Tournament Lobby & Hub
+           ==================================================================== -->
+      <section id="view-home" class="ff-view active">
+
+        <!-- Hero Header Banner (Matches .profile-hero of Main Website) -->
+        <div class="profile-hero" style="margin-top:0;margin-bottom:20px;padding:24px 28px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px;">
+            <div>
+              <div style="display:inline-flex;align-items:center;gap:6px;background:rgba(216,60,83,0.12);border:1px solid rgba(216,60,83,0.3);padding:3px 10px;border-radius:9999px;margin-bottom:8px;">
+                <span style="font-size:0.75rem;font-weight:800;color:#F87171;letter-spacing:0.5px;">⚔️ SEASON 1 • ESPORTS ARENA</span>
+              </div>
+              <h1 style="font-size:2.2rem;font-weight:900;line-height:1.1;margin-bottom:6px;text-transform:uppercase;">
+                GOTI <span style="color:var(--accent-crimson);">FISH FIGHT</span> <span style="font-size:1rem;vertical-align:middle;background:var(--bg-elevated);border:1px solid var(--border-subtle);padding:2px 8px;border-radius:4px;color:var(--text-secondary);font-weight:700;">3D</span>
+              </h1>
+              <p style="color:var(--text-secondary);font-size:0.92rem;max-width:680px;line-height:1.5;">
+                Command your 5-fish armada in turn-based tactical battles. Powered by live GOTI fish stats, Water Castle Aura amplification, and deterministic elemental synergies.
+              </p>
+            </div>
+
+            <!-- Hero Stat Tiles -->
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(105px, 1fr));gap:10px;width:100%;max-width:460px;">
+              <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px;text-align:center;">
+                <span style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Battle Format</span>
+                <div style="font-size:1.15rem;font-weight:800;color:var(--text-main);margin-top:2px;">5v5 Arena</div>
+              </div>
+              <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px;text-align:center;">
+                <span style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Combat Codex</span>
+                <div style="font-size:1.15rem;font-weight:800;color:var(--accent-crimson);margin-top:2px;">60 Fish</div>
+              </div>
+              <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px;text-align:center;">
+                <span style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Dual Synergies</span>
+                <div style="font-size:1.15rem;font-weight:800;color:#38BDF8;margin-top:2px;">6 Combos</div>
+              </div>
+              <div style="background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:12px;text-align:center;">
+                <span style="font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;font-weight:700;">Practice Mode</span>
+                <div style="font-size:1.15rem;font-weight:800;color:#10B981;margin-top:2px;">100% Free</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Distinct Navigation Tabs (Matches .tabs-nav of Main Website) -->
+        <nav class="tabs-nav" style="margin-bottom:24px;">
+          <button type="button" class="tab-btn active" data-subtab="arena">
+            ⚔️ Battle Arena
+          </button>
+          <button type="button" class="tab-btn" data-subtab="codex">
+            🐟 Fish Codex & Stats <span class="tab-count">60</span>
+          </button>
+          <button type="button" class="tab-btn" data-subtab="strategy">
+            🧠 Meta Strategies <span class="tab-count">4</span>
+          </button>
+          <button type="button" class="tab-btn" data-subtab="combos">
+            ⚡ Dual Synergies <span class="tab-count">6</span>
+          </button>
+          <button type="button" class="tab-btn" data-subtab="chat">
+            🎮 Stream Chat PvP
+          </button>
+        </nav>
+
+        <!-- ================================================================
+             Section 1: Battle Arena Lobby Hub
+             ================================================================ -->
+        <div id="subtab-arena" class="ff-subtab-pane active">
+          <div class="ff-lobby-grid">
+            
+            <!-- Left Column: Solo AI Practice Terminal -->
+            <div class="ff-card ff-terminal-card">
+              <div class="ff-terminal-header">
+                <div>
+                  <span class="ff-terminal-label">SOLO SINGLE-PLAYER TERMINAL</span>
+                  <h2 class="ff-terminal-title">⚔️ BATTLE THE GUARDIAN AI</h2>
+                </div>
+                <span class="ff-free-pill">100% FREE PRACTICE</span>
+              </div>
+              
+              <p class="ff-terminal-desc">
+                Test your lineups against intelligent AI Guardians. Enemy stats, dual-fish synergies, battle formations, and Castle Aura scale dynamically with Guardian Level. AI locks its team instantly.
+              </p>
+
+              <!-- Dynamic Boss Preview Card -->
+              <div class="ff-guardian-preview-box">
+                <div class="ff-guardian-avatar-wrap">
+                  <img id="guardian-preview-img" src="/assets/castles/water_castle_level_05.png" alt="Guardian Castle" class="ff-guardian-avatar" />
+                  <div id="guardian-preview-level" class="ff-guardian-lvl-tag">LV. 5</div>
+                </div>
+                <div class="ff-guardian-info">
+                  <div class="ff-guardian-info-top">
+                    <span id="guardian-preview-badge" class="tier-badge tier-novice">TIER 1 • NOVICE</span>
+                    <span id="guardian-preview-archetype" class="ff-guardian-archetype">Balanced Formation</span>
+                  </div>
+                  <h3 id="guardian-preview-name" class="ff-guardian-name">Coastal Guardian</h3>
+                  <div class="ff-guardian-meta-grid">
+                    <div class="ff-guardian-meta-stat">
+                      <span class="lbl">Castle Aura</span>
+                      <span id="guardian-preview-aura" class="val">+1.0% ATK/HP</span>
+                    </div>
+                    <div class="ff-guardian-meta-stat">
+                      <span class="lbl">Tactic</span>
+                      <span id="guardian-preview-tactic" class="val">Balanced Strike</span>
+                    </div>
+                    <div class="ff-guardian-meta-stat">
+                      <span class="lbl">Signature Trait</span>
+                      <span id="guardian-preview-trait" class="val">Standard Vanguard</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- AI Tier Selector Cards -->
+              <div class="ff-tier-section-title">SELECT GUARDIAN TIER</div>
+              <div class="ff-ai-tier-grid" id="ai-tier-container">
+                <div class="ff-ai-tier-card active" data-level="5">
+                  <div class="tier-badge tier-novice">TIER 1 • NOVICE</div>
+                  <div class="tier-title">Coastal Guardian</div>
+                  <div class="tier-meta">Lv. 1–10 • Balanced</div>
+                  <div class="tier-stat">+1% Castle Aura</div>
+                </div>
+                <div class="ff-ai-tier-card" data-level="20">
+                  <div class="tier-badge tier-challenger">TIER 2 • CHALLENGER</div>
+                  <div class="tier-title">Reef Warlord</div>
+                  <div class="tier-meta">Lv. 11–25 • Vanguard</div>
+                  <div class="tier-stat">+4% Castle Aura</div>
+                </div>
+                <div class="ff-ai-tier-card" data-level="35">
+                  <div class="tier-badge tier-master">TIER 3 • MASTER</div>
+                  <div class="tier-title">Abyssal Sentinel</div>
+                  <div class="tier-meta">Lv. 26–40 • Synergies</div>
+                  <div class="tier-stat">⚡ Electric Ambush</div>
+                </div>
+                <div class="ff-ai-tier-card" data-level="50">
+                  <div class="tier-badge tier-mythic">TIER 4 • MYTHIC</div>
+                  <div class="tier-title">Ocean Sovereign</div>
+                  <div class="tier-meta">Lv. 41–50+ • Kraken</div>
+                  <div class="tier-stat">🐉 Dragon Fury (+10%)</div>
+                </div>
+              </div>
+
+              <!-- Fine Tuning Level Slider & Presets -->
+              <div class="ff-slider-control-card">
+                <div class="ff-slider-header">
+                  <label for="ai-level-slider" class="ff-slider-label">GUARDIAN POWER LEVEL:</label>
+                  <span id="ai-level-display" class="ff-slider-val">Lv. 5</span>
+                </div>
+                <input type="range" id="ai-level-slider" min="1" max="50" value="5" class="ff-range-slider" />
+                <div class="ff-quick-levels">
+                  <span class="ff-quick-lbl">Quick Presets:</span>
+                  <button type="button" class="ff-quick-lvl-btn active" data-level="5">Lv. 5</button>
+                  <button type="button" class="ff-quick-lvl-btn" data-level="15">Lv. 15</button>
+                  <button type="button" class="ff-quick-lvl-btn" data-level="30">Lv. 30</button>
+                  <button type="button" class="ff-quick-lvl-btn" data-level="50">Lv. 50 (Boss)</button>
+                </div>
+              </div>
+
+              <!-- Start Action Button -->
+              <button id="start-ai-battle-btn" class="ff-btn ff-btn-hero">
+                ⚔️ ENTER FREE AI PRACTICE BATTLE
+              </button>
+            </div>
+
+            <!-- Right Column: Water Castle Hub & Combat Rules -->
+            <div class="ff-right-col">
+              
+              <!-- Castle Aura Hub Card -->
+              <div class="ff-card ff-castle-hub-card">
+                <div class="ff-castle-hub-content">
+                  <div>
+                    <span class="ff-castle-tag">🏰 WATER CASTLE AURA</span>
+                    <h4 class="ff-castle-heading">Power Up All Fish Stats</h4>
+                    <p class="ff-castle-desc">
+                      Every Water Castle upgrade boosts all your fish HP and Attack by <strong>+0.2% per level</strong> (up to +20% maximum aura). Level up your castle in the stream collection to dominate the battle arena.
+                    </p>
+                  </div>
+                  <a href="/" class="ff-btn ff-btn-secondary ff-view-collection-btn">
+                    🐟 View Fish Collection & Castle
+                  </a>
+                </div>
+              </div>
+
+              <!-- Quick Rules Card -->
+              <div class="ff-card" style="padding:22px;">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+                  <span style="font-size:1.4rem;">⚡</span>
+                  <h4 style="font-size:1.15rem;font-weight:700;">Tactical Match Rules</h4>
+                </div>
+                <ul style="color:var(--text-secondary);font-size:0.85rem;line-height:1.6;padding-left:18px;display:flex;flex-direction:column;gap:8px;">
+                  <li><strong>Deterministic Battles:</strong> No random RNG swings — outcomes depend on stats, tactic counters, and formations.</li>
+                  <li><strong>Turn Order:</strong> Fish act in order of Speed (SPD). Higher speed fish strike first each round.</li>
+                  <li><strong>Frontline Protection:</strong> Back-row fish are protected until enemy front-row defenders fall.</li>
+                  <li><strong>Round Limit:</strong> Maximum 5 rounds. Ties are resolved by remaining team HP percentage.</li>
+                </ul>
+              </div>
+
+            </div>
+          </div>
+        </div>
+        <!-- End of Section 1: Battle Arena -->
+
+        <!-- ================================================================
+             Section 2: 60-Fish Combat Codex & Stats Compendium
+             ================================================================ -->
+        <div id="subtab-codex" class="ff-subtab-pane">
+          <div class="ff-card" style="margin-bottom:20px;">
+            <div class="ff-terminal-header">
+              <div>
+                <span class="ff-terminal-label">OFFICIAL GOTI BATTLE DIRECTORY</span>
+                <h2 class="ff-terminal-title">🐟 60-FISH COMBAT STATS & POWER CODEX</h2>
+                <p class="ff-terminal-desc">
+                  Every fish has fixed base attributes: <strong>HP, ATK, DEF, SPD</strong> and an informational <strong>Battle Power (BP)</strong>. Special abilities activate automatically. Inspect roles, stats, and counters to assemble your optimal 5-fish armada.
+                </p>
+              </div>
+            </div>
+
+            <!-- Filter & Search Toolbar (Matches .toolbar-wrap of Main Website) -->
+            <div class="toolbar-wrap" style="margin-top:16px;margin-bottom:0;">
+              <div class="search-wrap" style="flex:1;min-width:240px;position:relative;">
+                <input type="text" id="codex-search-input" placeholder="🔍 Search 60 fish by species, role, or ability..." class="search-input" />
+              </div>
+              
+              <div class="filter-group" id="codex-rarity-filters">
+                <span style="font-size:0.75rem;color:var(--text-muted);font-weight:700;text-transform:uppercase;">Rarity:</span>
+                <button type="button" class="filter-pill active" data-rarity="all">All</button>
+                <button type="button" class="filter-pill" data-rarity="common">Common</button>
+                <button type="button" class="filter-pill" data-rarity="uncommon">Uncommon</button>
+                <button type="button" class="filter-pill" data-rarity="rare">Rare</button>
+                <button type="button" class="filter-pill" data-rarity="epic">Epic</button>
+                <button type="button" class="filter-pill" data-rarity="legendary">Legendary</button>
+                <button type="button" class="filter-pill" data-rarity="mythic">Mythic</button>
+              </div>
+
+              <div class="filter-group" id="codex-role-filters">
+                <span style="font-size:0.75rem;color:var(--text-muted);font-weight:700;text-transform:uppercase;">Role:</span>
+                <button type="button" class="filter-pill active" data-role="all">All Roles</button>
+                <button type="button" class="filter-pill" data-role="Tank">Tank</button>
+                <button type="button" class="filter-pill" data-role="Striker">Striker</button>
+                <button type="button" class="filter-pill" data-role="Speedster">Speedster</button>
+                <button type="button" class="filter-pill" data-role="Support">Support</button>
+                <button type="button" class="filter-pill" data-role="Assassin">Assassin</button>
+                <button type="button" class="filter-pill" data-role="Disruptor">Disruptor</button>
+                <button type="button" class="filter-pill" data-role="Controller">Controller</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dynamic Fish Cards Grid (Matches .items-grid of Main Website) -->
+          <div id="codex-fish-grid" class="ff-codex-grid">
+            <p style="color:var(--text-muted);padding:30px;text-align:center;">Loading fish combat database...</p>
+          </div>
+        </div>
+        <!-- End of Section 2: Fish Codex -->
+
+        <!-- ================================================================
+             Section 3: 4 Demo Tactical Strategies
+             ================================================================ -->
+        <div id="subtab-strategy" class="ff-subtab-pane">
+          <div class="ff-card" style="margin-bottom:20px;">
+            <div class="ff-terminal-header">
+              <div>
+                <span class="ff-terminal-label">TACTICAL BLUEPRINTS</span>
+                <h2 class="ff-terminal-title">🧠 4 DEMO BATTLE STRATEGIES & TEAM COMPOSITIONS</h2>
+                <p class="ff-terminal-desc">
+                  Winning in Fish Fight depends on composition, frontline formation, and tactical counters — not just highest rarity. Learn these four proven tactical blueprints:
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="ff-strategies-grid">
+            <!-- Demo Strategy 1 -->
+            <div class="ff-strategy-card">
+              <div class="ff-strat-header">
+                <div>
+                  <span class="ff-strat-tag bulwark">DEFENSIVE SUSTAIN</span>
+                  <h3 class="ff-strat-title">🛡️ The Abyssal Fortress</h3>
+                </div>
+                <div class="ff-strat-badges">
+                  <span class="ff-strat-badge">Bulwark (1F, 4B)</span>
+                  <span class="ff-strat-badge tactic">Protect Support</span>
+                </div>
+              </div>
+              <div class="ff-strat-combo-highlight">
+                ⚡ <strong>Core Synergy:</strong> GOTI Ancient Bastion (River Sturgeon + Primeval Coelacanth)
+              </div>
+              <div class="ff-strat-roster">
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>Primeval Coelacanth</strong> (Tank)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>River Sturgeon</strong> (Tank)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Golden Koi</strong> (Healer)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Broadbill Swordfish</strong> (Assassin)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Dragon Arowana</strong> (Striker)</div>
+              </div>
+              <p class="ff-strat-desc">
+                <strong>Why it works:</strong> Coelacanth acts as an impenetrable front sponge absorbing all direct enemy attacks. Backline triggers Ancient Bastion for team shields, Golden Koi heals damaged allies, and Swordfish snipes backline threats.
+              </p>
+              <div class="ff-strat-counter">
+                <span>🎯 Counters:</span> High-burst single-target teams & glass-cannon speedsters.
+              </div>
+            </div>
+
+            <!-- Demo Strategy 2 -->
+            <div class="ff-strategy-card">
+              <div class="ff-strat-header">
+                <div>
+                  <span class="ff-strat-tag speed">SPEED & CONTROL</span>
+                  <h3 class="ff-strat-title">⚡ Volt Blitzkrieg</h3>
+                </div>
+                <div class="ff-strat-badges">
+                  <span class="ff-strat-badge">Vanguard (3F, 2B)</span>
+                  <span class="ff-strat-badge tactic">Control Fastest</span>
+                </div>
+              </div>
+              <div class="ff-strat-combo-highlight">
+                ⚡ <strong>Core Synergy:</strong> GOTI Phantom Surge (Surge Eel + Ghost Carp)
+              </div>
+              <div class="ff-strat-roster">
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>Surge Eel</strong> (Disruptor)</div>
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>Cobalt Sailfish</strong> (Speedster)</div>
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>King Mackerel</strong> (Speedster)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Ghost Carp</strong> (Evasion)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Prismatic Tetra</strong> (Speedster)</div>
+              </div>
+              <p class="ff-strat-desc">
+                <strong>Why it works:</strong> Crushes enemy turn order by ensuring Turn-1 initiative across all surviving fish. Phantom Surge shocks 2 enemies and slows their SPD by 10%, letting your fast strikers eliminate threats before they act.
+              </p>
+              <div class="ff-strat-counter">
+                <span>🎯 Counters:</span> Slow heavy-damage strikers and ability-dependent combos.
+              </div>
+            </div>
+
+            <!-- Demo Strategy 3 -->
+            <div class="ff-strategy-card">
+              <div class="ff-strat-header">
+                <div>
+                  <span class="ff-strat-tag bleed">ARMOR SHRED</span>
+                  <h3 class="ff-strat-title">🩸 Tidebreaker Shred</h3>
+                </div>
+                <div class="ff-strat-badges">
+                  <span class="ff-strat-badge">Balanced (2F, 3B)</span>
+                  <span class="ff-strat-badge tactic">Break Frontline</span>
+                </div>
+              </div>
+              <div class="ff-strat-combo-highlight">
+                ⚡ <strong>Core Synergy:</strong> GOTI Crimson Tempest (Crimson Manta + Tempest Barracuda)
+              </div>
+              <div class="ff-strat-roster">
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>Atlantic Cod</strong> (Tank)</div>
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>Crimson Manta Ray</strong> (Support)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Tempest Barracuda</strong> (Speedster)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Crimson Snapper</strong> (Bleed)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Broadbill Swordfish</strong> (Assassin)</div>
+              </div>
+              <p class="ff-strat-desc">
+                <strong>Why it works:</strong> Hard counter to Bulwark tank lineups. Crimson Tempest slashes up to 3 frontline fish and shreds their DEF by 10%. Crimson Snapper inflicts bleed while Swordfish pierces through weakened armor.
+              </p>
+              <div class="ff-strat-counter">
+                <span>🎯 Counters:</span> Bulwark defensive setups & heavy tank formations.
+              </div>
+            </div>
+
+            <!-- Demo Strategy 4 -->
+            <div class="ff-strategy-card">
+              <div class="ff-strat-header">
+                <div>
+                  <span class="ff-strat-tag f2p">COMMON & UNCOMMON</span>
+                  <h3 class="ff-strat-title">🐟 Commoners' Uprising</h3>
+                </div>
+                <div class="ff-strat-badges">
+                  <span class="ff-strat-badge">Balanced (2F, 3B)</span>
+                  <span class="ff-strat-badge tactic">Focus Weakest</span>
+                </div>
+              </div>
+              <div class="ff-strat-combo-highlight">
+                ⚡ <strong>Core Synergy:</strong> 100% Free / Common & Uncommon Mastery
+              </div>
+              <div class="ff-strat-roster">
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>Mud Carp</strong> (Tank)</div>
+                <div class="ff-strat-fish-chip front"><span>FRONT</span> <strong>Bluegill</strong> (Guard)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Common Sardine</strong> (Speedster)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Brook Trout</strong> (Striker)</div>
+                <div class="ff-strat-fish-chip"><span>BACK</span> <strong>Silver Herring</strong> (Support)</div>
+              </div>
+              <p class="ff-strat-desc">
+                <strong>Why it works:</strong> Proves that coordinated strategy beats raw uncoordinated rarity. Mud Carp and Bluegill absorb frontline hits while Brook Trout and Common Sardine execute the lowest HP enemy one by one.
+              </p>
+              <div class="ff-strat-counter">
+                <span>🎯 Counters:</span> Unbalanced Mythic/Legendary teams with no synergy or tanks.
+              </div>
+            </div>
+          </div>
+        </div>
+        <!-- End of Section 3: Demo Strategies -->
+
+        <!-- ================================================================
+             Section 4: 6 GOTI Dual Synergy Combos
+             ================================================================ -->
+        <div id="subtab-combos" class="ff-subtab-pane">
+          <div class="ff-card" style="margin-bottom:20px;">
+            <div class="ff-terminal-header">
+              <div>
+                <span class="ff-terminal-label">ELEMENTAL DUAL SYNERGIES</span>
+                <h2 class="ff-terminal-title">⚡ ALL 6 GOTI DUAL-FISH SYNERGY COMBOS</h2>
+                <p class="ff-terminal-desc">
+                  When both required fish are alive in Round 2+, their synergy combo triggers automatically, consuming both fish actions to unleash massive teamwide buffs, shields, heals, or crowd-control strikes.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="ff-combos-grid" id="combos-reference-grid">
+            <!-- Dynamically populated from /api/v1/fishfight/combos -->
+          </div>
+        </div>
+        <!-- End of Section 4: Dual Synergies -->
+
+        <!-- ================================================================
+             Section 5: Stream Chat PvP & Interactive Commands
+             ================================================================ -->
+        <div id="subtab-chat" class="ff-subtab-pane">
+          <div class="ff-card" style="margin-bottom:24px;">
+            <div class="ff-chat-header" style="margin-bottom:14px;">
+              <span class="ff-chat-icon" style="font-size:1.8rem;">🎮</span>
+              <div>
+                <h2 style="font-size:1.4rem;font-weight:900;">STREAM CHAT MULTIPLAYER DUELS</h2>
+                <span style="color:var(--text-secondary);font-size:0.88rem;">Challenge any viewer live in YouTube stream chat</span>
+              </div>
+            </div>
+
+            <p style="color:var(--text-secondary);font-size:0.92rem;line-height:1.6;margin-bottom:20px;">
+              You can initiate or accept Fish Fight duels directly while watching the stream! When you type a chat command, the bot generates an authoritative private match link that expires in 60 seconds:
+            </p>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));gap:16px;margin-bottom:24px;">
+              <!-- Command 1: Open Challenge -->
+              <div class="ff-cmd-block">
+                <div class="ff-cmd-meta">
+                  <span class="ff-cmd-badge">OPEN CHALLENGE (ANY VIEWER)</span>
+                  <span class="ff-cmd-note">Optional wager stake (e.g. 500 GOTI)</span>
+                </div>
+                <div class="ff-cmd-box" style="margin-bottom:8px;">
+                  <code>!fishfight 500</code>
+                  <button type="button" class="ff-copy-cmd-btn" data-copy="!fishfight 500" title="Copy to clipboard">
+                    📋 COPY
+                  </button>
+                </div>
+                <div class="ff-cmd-box">
+                  <code>!ff 500</code>
+                  <button type="button" class="ff-copy-cmd-btn" data-copy="!ff 500" title="Copy to clipboard">
+                    📋 COPY
+                  </button>
+                </div>
+              </div>
+
+              <!-- Command 2: Direct Rival Duel -->
+              <div class="ff-cmd-block">
+                <div class="ff-cmd-meta">
+                  <span class="ff-cmd-badge">DIRECT RIVAL DUEL</span>
+                  <span class="ff-cmd-note">Challenge specific player in chat</span>
+                </div>
+                <div class="ff-cmd-box" style="margin-bottom:8px;">
+                  <code>!fishfight @TargetPlayer 500</code>
+                  <button type="button" class="ff-copy-cmd-btn" data-copy="!fishfight @TargetPlayer 500" title="Copy to clipboard">
+                    📋 COPY
+                  </button>
+                </div>
+                <div class="ff-cmd-box">
+                  <code>!ff @TargetPlayer 500</code>
+                  <button type="button" class="ff-copy-cmd-btn" data-copy="!ff @TargetPlayer 500" title="Copy to clipboard">
+                    📋 COPY
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4-Step Match Roadmap -->
+            <div class="ff-roadmap-title" style="margin-bottom:12px;">⚡ HOW A LIVE MATCH WORKS</div>
+            <div class="ff-roadmap-grid">
+              <div class="ff-roadmap-step">
+                <div class="ff-step-num">1</div>
+                <div class="ff-step-text">Type <strong>!fishfight 500</strong> or <strong>!ff 500</strong> in chat</div>
+              </div>
+              <div class="ff-roadmap-step">
+                <div class="ff-step-num">2</div>
+                <div class="ff-step-text">Bot drops a private <strong>60s match link</strong></div>
+              </div>
+              <div class="ff-roadmap-step">
+                <div class="ff-step-num">3</div>
+                <div class="ff-step-text">Pick your <strong>5 fish lineup</strong> & tactic</div>
+              </div>
+              <div class="ff-roadmap-step">
+                <div class="ff-step-num">4</div>
+                <div class="ff-step-text">Watch the <strong>3D battle</strong> unfold live!</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <!-- End of Section 5: Stream Chat PvP -->
+
+      </section>
+
+      <!-- ====================================================================
+           View A: Challenge Preview (Active on /fishfight/c/:token)
+           ==================================================================== -->
+      <section id="view-preview" class="ff-view">
+        <div class="ff-card ff-preview-container" id="preview-content">
+          <p style="color:var(--text-dim);">Loading challenge data...</p>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View B: Match Preparation & Lineup Selection
+           ==================================================================== -->
+      <section id="view-prep" class="ff-view">
+        <div class="ff-card">
+          <div class="ff-prep-header">
+            <div>
+              <h2 style="font-size:1.6rem;font-weight:900;">Assemble Your 5-Fish Team</h2>
+              <p style="color:var(--text-dim);font-size:0.9rem;">Assign 5 fish from your owned collection. Duplicate species use owned quantity.</p>
+            </div>
+            <div style="text-align:right;">
+              <span style="font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;">Time Remaining</span>
+              <div id="prep-timer-text" style="font-size:1.6rem;font-weight:900;color:var(--accent-cyan);">30s</div>
+            </div>
+          </div>
+
+          <div class="ff-prep-timer-bar-wrap">
+            <div id="prep-timer-fill" class="ff-prep-timer-fill"></div>
+          </div>
+
+          <!-- Opponent Matchup & Stakes Hub Banner -->
+          <div id="prep-opponent-banner" class="ff-prep-opp-hub" style="display:none;">
+            <!-- Opponent Profile Info -->
+            <div class="ff-opp-profile-box">
+              <div class="ff-opp-avatar-wrap">
+                <img id="prep-opp-img" src="/assets/castles/fallback_castle.svg" onerror="this.onerror=null;this.src='/assets/castles/fallback_castle.svg'" />
+                <span id="prep-opp-badge" class="ff-opp-badge">OPPONENT</span>
+              </div>
+              <div class="ff-opp-text-meta">
+                <div id="prep-opp-name" class="ff-opp-name">Opponent</div>
+                <div id="prep-opp-details" class="ff-opp-details">Castle Level 1 • +0.2% Aura</div>
+              </div>
+            </div>
+
+            <!-- Stake & Winner Payout Financial Metrics -->
+            <div class="ff-stakes-banner-grid">
+              <div class="ff-stake-chip">
+                <span class="lbl">WAGER STAKE</span>
+                <span id="prep-stake-val" class="val">0 GOTI</span>
+              </div>
+              <div class="ff-stake-chip">
+                <span class="lbl">TOTAL POOL</span>
+                <span id="prep-pool-val" class="val gold">0 GOTI</span>
+              </div>
+              <div class="ff-stake-chip">
+                <span class="lbl">WINNER PAYOUT</span>
+                <span id="prep-payout-val" class="val green">0 GOTI (95%)</span>
+              </div>
+              <div class="ff-stake-chip">
+                <span class="lbl">NET PROFIT</span>
+                <span id="prep-profit-val" class="val cyan">+0 GOTI</span>
+              </div>
+            </div>
+
+            <!-- Lineup Status -->
+            <div id="prep-opp-status" class="ff-opp-status-pill">
+              ✓ Lineup Locked & Ready
+            </div>
+          </div>
+
+          <!-- Formation & Strategy Controls -->
+          <div class="ff-controls-row">
+            <div class="ff-select-wrap">
+              <label>Battle Formation</label>
+              <select id="formation-select">
+                <option value="balanced">Balanced (2 Front, 3 Back)</option>
+                <option value="vanguard_offensive">Vanguard Offensive (3 Front, 2 Back)</option>
+                <option value="bulwark_defensive">Bulwark Defensive (1 Front, 4 Back)</option>
+              </select>
+            </div>
+            <div class="ff-select-wrap">
+              <label>Team Tactic</label>
+              <select id="tactic-select">
+                <option value="balanced">Balanced Strike</option>
+                <option value="vanguard_blitz">Vanguard Blitz (Aggressive Front Focus)</option>
+                <option value="protect_support">Protect Support (Defensive Back Guard)</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;">
+              <button type="button" id="prep-view-guide-btn" class="ff-btn ff-btn-secondary" style="padding:10px 18px;font-size:0.82rem;font-weight:700;white-space:nowrap;height:42px;">
+                📖 Check Fish Stats & Combos
+              </button>
+            </div>
+          </div>
+
+          <!-- 5 Team Slots -->
+          <div id="slots-grid" class="ff-slots-grid"></div>
+
+          <!-- Lock Team Button -->
+          <button id="lock-team-btn" class="ff-btn" style="margin-bottom:28px;">LOCK TEAM & ENTER BATTLE</button>
+
+          <!-- Owned Fish Inventory Selector -->
+          <div class="ff-inventory-section">
+            <h3 style="font-size:1.15rem;font-weight:800;margin-bottom:12px;">Available Fish in Your Collection</h3>
+            <div id="inventory-grid" class="ff-inventory-grid">
+              <p style="color:var(--text-muted);font-size:0.85rem;">Loading available inventory...</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           View C: 3D Battle Arena Viewport
+           ==================================================================== -->
+      <section id="view-arena" class="ff-view" style="max-width:100%;padding:10px 0;">
+        <div class="ff-arena-container" id="ff-canvas-container">
+          <!-- 3D WebGL Canvas mounted here -->
+
+          <!-- HUD Overlay -->
+          <div class="ff-hud">
+            <div class="ff-hud-top">
+              <div class="ff-team-banner t1">
+                <div id="t1-name" class="ff-team-name">Challenger</div>
+                <div id="t1-aura" class="ff-team-aura">+0% Castle Aura</div>
+              </div>
+
+              <div id="round-badge" class="ff-round-badge">
+                ROUND 1 / 5
+              </div>
+
+              <div class="ff-team-banner t2">
+                <div id="t2-name" class="ff-team-name">Accepter</div>
+                <div id="t2-aura" class="ff-team-aura">+0% Castle Aura</div>
+              </div>
+            </div>
+
+            <div class="ff-hud-bottom">
+              <div id="event-ticker" class="ff-ticker">
+                Battle is commencing... Lineups locked!
+              </div>
+
+              <div class="ff-controls-panel">
+                <button class="ff-speed-btn active" data-speed="1.0">1x</button>
+                <button class="ff-speed-btn" data-speed="2.0">2x</button>
+                <button class="ff-speed-btn" data-speed="skip">Skip</button>
+                <button id="sound-toggle-btn" class="ff-speed-btn" title="Toggle Sound" style="padding:6px 10px;">🔊</button>
+                <button id="fullscreen-toggle-btn" class="ff-speed-btn" title="Toggle Fullscreen" style="padding:6px 10px;">⛶</button>
+                <button id="orientation-toggle-btn" class="ff-speed-btn ff-mobile-rotate-btn" title="Toggle Mobile Rotation" style="padding:6px 10px;">🔄</button>
+                <button id="arena-leave-btn" class="ff-speed-btn" title="Exit Battle Arena" style="padding:6px 10px;color:#F87171;background:rgba(216,60,83,0.15);border-color:rgba(216,60,83,0.3);">✕</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Victory / Result Modal -->
+    <div id="result-modal" class="ff-modal-overlay">
+      <div class="ff-modal">
+        <div id="result-emoji" style="font-size:3.5rem;margin-bottom:12px;">🏆</div>
+        <h2 id="result-title">VICTORY!</h2>
+        <p id="result-desc">Battle completed in 3 rounds.</p>
+        <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+          <button id="result-rematch-btn" class="ff-btn" style="flex:1;min-width:140px;">⚔️ BATTLE AGAIN</button>
+          <button id="result-close-btn" class="ff-btn ff-btn-secondary" style="flex:1;min-width:140px;">COLLECTION</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Main Fish Fight Application Script -->
+  <script type="module" src="/js/fishfight-app.js"></script>
+</body>
+</html>

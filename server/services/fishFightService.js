@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { queryOne, queryAll, execute } from '../db/index.js';
 import { calculateCastleAura, simulateBattle, getFormationLayout } from './fishFightCombatService.js';
 import { WaterCastleService } from './waterCastleService.js';
+import { PlayerService } from './playerService.js';
 
 /**
  * Service managing Fish Fight challenges, team assembly, inventory reservations,
@@ -82,6 +83,9 @@ export class FishFightService {
     }
 
     const challenger = await queryOne('SELECT * FROM players WHERE id = ?', [challenge.challenger_id]);
+    const targetPlayer = challenge.target_player_id
+      ? await queryOne('SELECT * FROM players WHERE id = ?', [challenge.target_player_id])
+      : null;
     const castle = await FishFightService.getPlayerCastleInfo(challenge.challenger_id);
     const castleAura = calculateCastleAura(castle.castle_level);
 
@@ -92,6 +96,7 @@ export class FishFightService {
 
     return {
       challengeId: challenge.id,
+      token: challenge.token_hash,
       status: challenge.status,
       expiresAt: challenge.expires_at,
       remainingSeconds: Math.max(0, Math.floor((challenge.expires_at - now) / 1000)),
@@ -108,7 +113,12 @@ export class FishFightService {
         castleImage: castle.castle_image,
         castleAuraPercent: castleAura,
         castleAuraLabel: `Castle Aura +${castleAura}% ATK / DEF / Healing`
-      }
+      },
+      targetPlayer: targetPlayer ? {
+        publicPlayerId: targetPlayer.public_player_id,
+        displayName: targetPlayer.display_name,
+        avatarUrl: targetPlayer.avatar_url
+      } : null
     };
   }
 
@@ -196,10 +206,228 @@ export class FishFightService {
   }
 
   /**
+   * Generates a balanced, difficulty-scaled AI team lineup based on level (1..50+).
+   */
+  static generateAiLineup(aiLevel = 1) {
+    const lvl = Math.max(1, parseInt(aiLevel, 10) || 1);
+
+    if (lvl <= 10) {
+      // Tier 1: Novice Coastal Guardian (Level 1-10)
+      return {
+        level: lvl,
+        title: `Coastal Guardian [Lv. ${lvl}]`,
+        formation: 'balanced',
+        tactic: 'balanced',
+        fishItemIds: [
+          'fish_common_sardine',
+          'fish_pond_perch',
+          'fish_stream_minnow',
+          'fish_sand_goby',
+          'fish_bluegill'
+        ]
+      };
+    } else if (lvl <= 25) {
+      // Tier 2: Reef Warlord (Level 11-25)
+      return {
+        level: lvl,
+        title: `Reef Warlord [Lv. ${lvl}]`,
+        formation: 'vanguard_offensive',
+        tactic: 'vanguard_blitz',
+        fishItemIds: [
+          'fish_red_snapper',
+          'fish_barramundi',
+          'fish_arctic_char',
+          'fish_atlantic_cod',
+          'fish_rainbow_trout'
+        ]
+      };
+    } else if (lvl <= 40) {
+      // Tier 3: Abyssal Sentinel (Level 26-40, Synergy Combo: Electric Ambush)
+      return {
+        level: lvl,
+        title: `Abyssal Sentinel [Lv. ${lvl}]`,
+        formation: 'vanguard_offensive',
+        tactic: 'vanguard_blitz',
+        fishItemIds: [
+          'fish_electric_eel',
+          'fish_ghost_carp',
+          'fish_lake_sturgeon',
+          'fish_storm_barracuda',
+          'fish_astral_sturgeon'
+        ]
+      };
+    } else {
+      // Tier 4: Ocean Sovereign Leviathan (Level 41-50+, Synergy Combo: Dragon Fury + Mythic Kraken)
+      return {
+        level: lvl,
+        title: `Ocean Sovereign Leviathan [Lv. ${lvl}]`,
+        formation: 'vanguard_offensive',
+        tactic: 'burst',
+        fishItemIds: [
+          'fish_arowana',
+          'fish_acrone_crimson_kraken',
+          'fish_abyssal_angler',
+          'fish_cosmic_hyperion',
+          'fish_elder_world_whale'
+        ]
+      };
+    }
+  }
+
+  /**
+   * Creates an instantaneous, free AI battle scaled to the specified level.
+   * AI locks its team immediately upon creation.
+   */
+  static async createAiMatch(playerId, requestedLevel = null) {
+    const player = await queryOne('SELECT * FROM players WHERE id = ?', [playerId]);
+    if (!player) throw new Error('Player not found');
+
+    const now = Date.now();
+    const p1Castle = await FishFightService.getPlayerCastleInfo(playerId);
+    const p1Aura = calculateCastleAura(p1Castle.castle_level);
+
+    // AI level: either explicitly requested or matched to player's castle level (min 1)
+    const aiLevel = requestedLevel !== null && requestedLevel !== undefined
+      ? Math.max(1, parseInt(requestedLevel, 10) || 1)
+      : Math.max(1, p1Castle.castle_level || 1);
+
+    const aiLineup = FishFightService.generateAiLineup(aiLevel);
+    const aiChannelId = `AI_GUARDIAN_LVL_${aiLevel}`;
+
+    // Ensure AI bot account exists in players table
+    let aiBot = await queryOne('SELECT * FROM players WHERE youtube_channel_id = ?', [aiChannelId]);
+    const aiCastleImage = `/assets/castles/water_castle_level_${String(Math.min(50, aiLevel)).padStart(2, '0')}.png`;
+
+    if (!aiBot) {
+      aiBot = await PlayerService.upsertPlayer({
+        youtubeChannelId: aiChannelId,
+        displayName: aiLineup.title,
+        avatarUrl: aiCastleImage
+      });
+    }
+
+    const aiAura = calculateCastleAura(aiLevel);
+
+    // Loan starter squad to player if they have fewer than 5 fish in inventory
+    const ownedCountRow = await queryOne(
+      'SELECT COUNT(*) as count FROM player_inventory WHERE player_id = ? AND quantity > 0',
+      [player.id]
+    );
+    if ((ownedCountRow?.count || 0) < 5) {
+      const starterFish = [
+        'fish_common_sardine',
+        'fish_pond_perch',
+        'fish_stream_minnow',
+        'fish_mud_carp',
+        'fish_bluegill'
+      ];
+      for (const sf of starterFish) {
+        await execute(
+          `INSERT OR IGNORE INTO player_inventory (
+            player_id, item_id, quantity, first_found_at, last_found_at, updated_at
+          ) VALUES (?, ?, 2, ?, ?, ?)`,
+          [player.id, sf, now, now, now]
+        );
+      }
+    }
+
+    const matchId = `ffm_ai_${crypto.randomUUID()}`;
+    const prepExpiresAt = now + 120 * 1000; // Generous 2-minute timer for free practice
+    const seed = Math.floor(Math.random() * 10000000) + 1;
+
+    // Create an accepted challenge record for foreign key integrity
+    const challengeId = `ffc_ai_${crypto.randomUUID()}`;
+    const token = crypto.randomBytes(16).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    await execute(
+      `INSERT INTO fish_fight_challenges (
+        id, token_hash, challenger_id, target_player_id, stake_amount, status,
+        created_at, expires_at, accepted_at, accepted_by_id
+      ) VALUES (?, ?, ?, ?, 0, 'accepted', ?, ?, ?, ?)`,
+      [challengeId, tokenHash, player.id, aiBot.id, now, prepExpiresAt, now, aiBot.id]
+    );
+
+    // Insert match with P2 (AI) ALREADY LOCKED!
+    await execute(
+      `INSERT INTO fish_fight_matches (
+        id, challenge_id, player1_id, player2_id, status,
+        p1_castle_level, p1_castle_image, p1_castle_aura,
+        p2_castle_level, p2_castle_image, p2_castle_aura,
+        p2_locked, p2_formation, p2_tactic,
+        seed, created_at, prep_expires_at
+      ) VALUES (?, ?, ?, ?, 'preparing', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+      [
+        matchId, challengeId, player.id, aiBot.id,
+        p1Castle.castle_level, p1Castle.castle_image, p1Aura,
+        aiLevel, aiCastleImage, aiAura,
+        aiLineup.formation, aiLineup.tactic,
+        seed, now, prepExpiresAt
+      ]
+    );
+
+    // Fetch combat data for AI's 5 fish
+    const combatRows = await queryAll(
+      `SELECT * FROM fish_combat_config WHERE item_id IN (${aiLineup.fishItemIds.map(() => '?').join(',')})`,
+      aiLineup.fishItemIds
+    );
+    const combatMap = new Map(combatRows.map(r => [r.item_id, r]));
+    const layout = getFormationLayout(aiLineup.formation);
+
+    // Insert AI team slots into fish_fight_team_slots
+    for (let i = 0; i < aiLineup.fishItemIds.length; i++) {
+      const slotNum = i + 1;
+      const itemId = aiLineup.fishItemIds[i];
+      const combat = combatMap.get(itemId);
+      const row = layout.frontSlots.includes(slotNum) ? 'front' : 'back';
+
+      await execute(
+        `INSERT INTO fish_fight_team_slots (
+          match_id, player_id, slot_number, item_id, row, position_index,
+          current_hp, max_hp, attack, defence, speed, ability_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          matchId, aiBot.id, slotNum, itemId, row, slotNum,
+          combat.hp, combat.hp, combat.attack, combat.defence, combat.speed, combat.ability_id
+        ]
+      );
+    }
+
+    return {
+      matchId,
+      mode: 'ai_practice',
+      prepSeconds: 120,
+      prepExpiresAt,
+      aiOpponent: {
+        id: aiBot.id,
+        name: aiLineup.title,
+        level: aiLevel,
+        castleAura: aiAura,
+        castleImage: aiCastleImage,
+        formation: aiLineup.formation,
+        tactic: aiLineup.tactic
+      },
+      player1: {
+        id: player.id,
+        displayName: player.display_name,
+        publicPlayerId: player.public_player_id,
+        castleLevel: p1Castle.castle_level,
+        castleAura: p1Aura
+      }
+    };
+  }
+
+  /**
    * Locks a 5-fish team lineup and reserves owned inventory counts atomically.
    */
   static async lockTeam(matchId, playerId, teamFishItemIds, formation = 'balanced', tactic = 'balanced') {
-    if (!Array.isArray(teamFishItemIds) || teamFishItemIds.length !== 5) {
+    if (!Array.isArray(teamFishItemIds)) {
+      const err = new Error('You must select exactly five fish for your battle team');
+      err.code = 'INVALID_TEAM_SIZE';
+      throw err;
+    }
+
+    const itemIds = teamFishItemIds.map(item => (typeof item === 'object' && item !== null ? item.itemId : item));
+    if (itemIds.length !== 5 || itemIds.some(id => !id)) {
       const err = new Error('You must select exactly five fish for your battle team');
       err.code = 'INVALID_TEAM_SIZE';
       throw err;
@@ -210,125 +438,125 @@ export class FishFightService {
     const match = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
     if (!match) throw new Error('Match not found');
 
-      if (match.status !== 'preparing') {
-        const err = new Error(`Match is in status '${match.status}' and cannot accept team locks`);
-        err.code = 'MATCH_NOT_PREPARING';
-        throw err;
-      }
+    if (match.status !== 'preparing') {
+      const err = new Error(`Match is in status '${match.status}' and cannot accept team locks`);
+      err.code = 'MATCH_NOT_PREPARING';
+      throw err;
+    }
 
-      const isP1 = match.player1_id === playerId;
-      const isP2 = match.player2_id === playerId;
-      if (!isP1 && !isP2) {
-        throw new Error('Player is not a participant in this match');
-      }
+    const isP1 = match.player1_id === playerId;
+    const isP2 = match.player2_id === playerId;
+    if (!isP1 && !isP2) {
+      throw new Error('Player is not a participant in this match');
+    }
 
-      // Check preparation timeout
-      if (now > match.prep_expires_at) {
-        await FishFightService.resolvePreparationTimeout(matchId);
-        const err = new Error('Team preparation deadline has expired');
-        err.code = 'PREPARATION_EXPIRED';
-        throw err;
-      }
+    // Check preparation timeout
+    if (now > match.prep_expires_at) {
+      await FishFightService.resolvePreparationTimeout(matchId);
+      const err = new Error('Team preparation deadline has expired');
+      err.code = 'PREPARATION_EXPIRED';
+      throw err;
+    }
 
-      // 1. Verify all selected fish exist in combat config
-      const requestedCounts = {};
-      for (const id of teamFishItemIds) {
-        requestedCounts[id] = (requestedCounts[id] || 0) + 1;
-      }
+    // 1. Verify all selected fish exist in combat config
+    const requestedCounts = {};
+    for (const id of itemIds) {
+      requestedCounts[id] = (requestedCounts[id] || 0) + 1;
+    }
 
-      const uniqueIds = Object.keys(requestedCounts);
-      const combatRows = await queryAll(
-        `SELECT * FROM fish_combat_config WHERE item_id IN (${uniqueIds.map(() => '?').join(',')})`,
-        uniqueIds
+    const uniqueIds = Object.keys(requestedCounts);
+    const combatRows = await queryAll(
+      `SELECT * FROM fish_combat_config WHERE item_id IN (${uniqueIds.map(() => '?').join(',')})`,
+      uniqueIds
+    );
+
+    if (combatRows.length !== uniqueIds.length) {
+      const foundSet = new Set(combatRows.map(r => r.item_id));
+      const missing = uniqueIds.filter(id => !foundSet.has(id));
+      const err = new Error(`One or more selected fish do not have combat configurations: ${missing.join(', ')}`);
+      err.code = 'INVALID_COMBAT_FISH';
+      throw err;
+    }
+
+    const combatMap = new Map(combatRows.map(r => [r.item_id, r]));
+
+    // 2. Validate inventory quantity ownership minus active reservations
+    for (const itemId of uniqueIds) {
+      const needed = requestedCounts[itemId];
+
+      const invRow = await queryOne(
+        'SELECT quantity FROM player_inventory WHERE player_id = ? AND item_id = ?',
+        [playerId, itemId]
+      );
+      const owned = invRow ? invRow.quantity : 0;
+
+      // Sales reservations
+      const salesRes = await queryOne(
+        `SELECT COALESCE(SUM(quantity), 0) as total FROM sales_reservations
+         WHERE player_id = ? AND item_id = ? AND status = 'reserved' AND expires_at > ?`,
+        [playerId, itemId, now]
       );
 
-      if (combatRows.length !== uniqueIds.length) {
-        const foundSet = new Set(combatRows.map(r => r.item_id));
-        const missing = uniqueIds.filter(id => !foundSet.has(id));
-        const err = new Error(`One or more selected fish do not have combat configurations: ${missing.join(', ')}`);
-        err.code = 'INVALID_COMBAT_FISH';
+      // Other matches active reservations
+      const otherFfRes = await queryOne(
+        `SELECT COALESCE(SUM(quantity), 0) as total FROM fish_fight_inventory_reservations
+         WHERE player_id = ? AND item_id = ? AND status = 'reserved' AND match_id != ?`,
+        [playerId, itemId, matchId]
+      );
+
+      const reservedCount = Number(salesRes?.total || 0) + Number(otherFfRes?.total || 0);
+      const available = owned - reservedCount;
+
+      if (available < needed) {
+        const err = new Error(`Insufficient quantity for ${itemId}: own ${owned} (${reservedCount} reserved elsewhere), needed ${needed}`);
+        err.code = 'INSUFFICIENT_FISH_QUANTITY';
+        err.itemId = itemId;
+        err.available = available;
         throw err;
       }
+    }
 
-      const combatMap = new Map(combatRows.map(r => [r.item_id, r]));
+    // 3. Clear any prior reservations for this player in this match and insert new ones
+    await execute(
+      'DELETE FROM fish_fight_inventory_reservations WHERE match_id = ? AND player_id = ?',
+      [matchId, playerId]
+    );
 
-      // 2. Validate inventory quantity ownership minus active reservations
-      for (const itemId of uniqueIds) {
-        const needed = requestedCounts[itemId];
-
-        const invRow = await queryOne(
-          'SELECT quantity FROM player_inventory WHERE player_id = ? AND item_id = ?',
-          [playerId, itemId]
-        );
-        const owned = invRow ? invRow.quantity : 0;
-
-        // Sales reservations
-        const salesRes = await queryOne(
-          `SELECT COALESCE(SUM(quantity), 0) as total FROM sales_reservations
-           WHERE player_id = ? AND item_id = ? AND status = 'reserved' AND expires_at > ?`,
-          [playerId, itemId, now]
-        );
-
-        // Other matches active reservations
-        const otherFfRes = await queryOne(
-          `SELECT COALESCE(SUM(quantity), 0) as total FROM fish_fight_inventory_reservations
-           WHERE player_id = ? AND item_id = ? AND status = 'reserved' AND match_id != ?`,
-          [playerId, itemId, matchId]
-        );
-
-        const reservedCount = Number(salesRes?.total || 0) + Number(otherFfRes?.total || 0);
-        const available = owned - reservedCount;
-
-        if (available < needed) {
-          const err = new Error(`Insufficient quantity for ${itemId}: own ${owned} (${reservedCount} reserved elsewhere), needed ${needed}`);
-          err.code = 'INSUFFICIENT_FISH_QUANTITY';
-          err.itemId = itemId;
-          err.available = available;
-          throw err;
-        }
-      }
-
-      // 3. Clear any prior reservations for this player in this match and insert new ones
+    for (const itemId of uniqueIds) {
+      const resId = `ffres_${crypto.randomUUID()}`;
       await execute(
-        'DELETE FROM fish_fight_inventory_reservations WHERE match_id = ? AND player_id = ?',
-        [matchId, playerId]
+        `INSERT INTO fish_fight_inventory_reservations (
+          id, match_id, player_id, item_id, quantity, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, 'reserved', ?)`,
+        [resId, matchId, playerId, itemId, requestedCounts[itemId], now]
       );
+    }
 
-      for (const itemId of uniqueIds) {
-        const resId = `ffres_${crypto.randomUUID()}`;
-        await execute(
-          `INSERT INTO fish_fight_inventory_reservations (
-            id, match_id, player_id, item_id, quantity, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'reserved', ?)`,
-          [resId, matchId, playerId, itemId, requestedCounts[itemId], now]
-        );
-      }
+    // 4. Save team slots snapshot
+    await execute(
+      'DELETE FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ?',
+      [matchId, playerId]
+    );
 
-      // 4. Save team slots snapshot
+    const layout = getFormationLayout(formation);
+
+    for (let i = 0; i < itemIds.length; i++) {
+      const slotNum = i + 1;
+      const itemId = itemIds[i];
+      const combat = combatMap.get(itemId);
+      const row = layout.frontSlots.includes(slotNum) ? 'front' : 'back';
+
       await execute(
-        'DELETE FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ?',
-        [matchId, playerId]
+        `INSERT INTO fish_fight_team_slots (
+          match_id, player_id, slot_number, item_id, row, position_index,
+          current_hp, max_hp, attack, defence, speed, ability_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          matchId, playerId, slotNum, itemId, row, slotNum,
+          combat.hp, combat.hp, combat.attack, combat.defence, combat.speed, combat.ability_id
+        ]
       );
-
-      const layout = getFormationLayout(formation);
-
-      for (let i = 0; i < teamFishItemIds.length; i++) {
-        const slotNum = i + 1;
-        const itemId = teamFishItemIds[i];
-        const combat = combatMap.get(itemId);
-        const row = layout.frontSlots.includes(slotNum) ? 'front' : 'back';
-
-        await execute(
-          `INSERT INTO fish_fight_team_slots (
-            match_id, player_id, slot_number, item_id, row, position_index,
-            current_hp, max_hp, attack, defence, speed, ability_id
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            matchId, playerId, slotNum, itemId, row, slotNum,
-            combat.hp, combat.hp, combat.attack, combat.defence, combat.speed, combat.ability_id
-          ]
-        );
-      }
+    }
 
       // 5. Update match lock state
       if (isP1) {
@@ -353,7 +581,8 @@ export class FishFightService {
     return {
       matchId,
       locked: true,
-      waitingForOpponent: true
+      waitingForOpponent: true,
+      matchStatus: 'preparing'
     };
   }
 
@@ -485,7 +714,9 @@ export class FishFightService {
 
     return {
       matchId,
+      locked: true,
       status: 'completed',
+      matchStatus: 'completed',
       result: simResult.result,
       winnerId: simResult.winnerId,
       totalRounds: simResult.totalRounds,
@@ -600,13 +831,53 @@ export class FishFightService {
       payload: JSON.parse(r.payload_json)
     }));
 
+    const roundMap = new Map();
+    for (const e of events) {
+      if (!roundMap.has(e.roundNumber)) {
+        roundMap.set(e.roundNumber, []);
+      }
+      roundMap.get(e.roundNumber).push(e);
+    }
+    const rounds = Array.from(roundMap.entries()).map(([roundNumber, roundEvents]) => ({
+      roundNumber,
+      events: roundEvents
+    }));
+
+    const slots = await queryAll(
+      'SELECT * FROM fish_fight_team_slots WHERE match_id = ? ORDER BY slot_number ASC',
+      [matchId]
+    );
+    const p1TeamSlots = slots.filter(s => s.player_id === match.player1_id).map(s => ({
+      slotNumber: s.slot_number,
+      itemId: s.item_id,
+      row: s.row,
+      maxHp: s.max_hp,
+      currentHp: s.current_hp,
+      attack: s.attack,
+      defence: s.defence,
+      speed: s.speed
+    }));
+    const p2TeamSlots = slots.filter(s => s.player_id === match.player2_id).map(s => ({
+      slotNumber: s.slot_number,
+      itemId: s.item_id,
+      row: s.row,
+      maxHp: s.max_hp,
+      currentHp: s.current_hp,
+      attack: s.attack,
+      defence: s.defence,
+      speed: s.speed
+    }));
+
     return {
       matchId: match.id,
       status: match.status,
       result: match.result,
       winnerId: match.winner_id,
       totalRounds: match.total_rounds,
-      events
+      rounds,
+      events,
+      p1TeamSlots,
+      p2TeamSlots
     };
   }
 }

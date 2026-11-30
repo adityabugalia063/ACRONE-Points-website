@@ -3,6 +3,7 @@ import { InventoryService } from '../services/inventoryService.js';
 import { AchievementService } from '../services/achievementService.js';
 import { WaterCastleService } from '../services/waterCastleService.js';
 import { EconomyService } from '../services/economyService.js';
+import { FishFightService } from '../services/fishFightService.js';
 import { verifyBotAuth } from '../middleware/auth.js';
 import { botRateLimiter } from '../middleware/rateLimiter.js';
 import { queryOne, queryAll } from '../db/index.js';
@@ -468,6 +469,46 @@ export function registerBotRoutes(router) {
       return res.status(200).json(result);
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.code || 'ATTENDANCE_SYNC_FAILED', message: err.message });
+    }
+  });
+
+  // 17. Streamer.bot Fish Fight Chat Challenge Command (!fishfight [amount])
+  router.post('/api/v1/bot/fishfight/challenge', botRateLimiter, verifyBotAuth, async (req, res) => {
+    try {
+      const { youtubeChannelId, displayName, avatarUrl, stakeAmount, targetYoutubeChannelId } = req.body || {};
+      if (!youtubeChannelId) {
+        return res.status(400).json({ error: 'INVALID_REQUEST', message: 'youtubeChannelId is required' });
+      }
+
+      const player = await PlayerService.upsertPlayer({
+        youtubeChannelId,
+        displayName: displayName || 'Challenger',
+        avatarUrl: avatarUrl || ''
+      });
+
+      let targetPlayerId = null;
+      if (targetYoutubeChannelId) {
+        const target = await queryOne('SELECT id FROM players WHERE youtube_channel_id = ?', [targetYoutubeChannelId]);
+        if (target) targetPlayerId = target.id;
+      }
+
+      const parsedStake = Math.max(0, parseInt(stakeAmount, 10) || 0);
+      const challenge = await FishFightService.createChallenge(player.id, targetPlayerId, parsedStake);
+
+      const host = req.headers.host || 'localhost:3000';
+      const proto = req.headers['x-forwarded-proto'] || 'http';
+      const fullUrl = `${proto}://${host}/fishfight/c/${challenge.token}`;
+
+      return res.status(200).json({
+        success: true,
+        challengeId: challenge.challengeId,
+        token: challenge.token,
+        challengeUrl: fullUrl,
+        expiresInSeconds: challenge.expiresInSeconds,
+        stakeAmount: parsedStake
+      });
+    } catch (err) {
+      return res.status(500).json({ error: 'CHALLENGE_CREATE_FAILED', message: err.message });
     }
   });
 }

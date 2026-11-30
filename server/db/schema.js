@@ -361,7 +361,24 @@ export const SCHEMA_STATEMENTS = [
     current_streak INTEGER NOT NULL DEFAULT 0,
     longest_streak INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL
-  );`
+  );`,
+
+  // 24. Fish Fight Verified Google & YouTube Account Links
+  `CREATE TABLE IF NOT EXISTS fish_fight_google_links (
+    id TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL UNIQUE REFERENCES players(id) ON DELETE CASCADE,
+    google_sub TEXT NOT NULL UNIQUE,
+    channel_id TEXT NOT NULL,
+    email TEXT,
+    encrypted_tokens TEXT,
+    verified_at INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('active', 'revoked', 'disconnected')),
+    updated_at INTEGER NOT NULL
+  );`,
+
+  `CREATE INDEX IF NOT EXISTS idx_ff_google_links_sub ON fish_fight_google_links(google_sub);`,
+  `CREATE INDEX IF NOT EXISTS idx_ff_google_links_player ON fish_fight_google_links(player_id);`,
+  `CREATE INDEX IF NOT EXISTS idx_ff_google_links_channel ON fish_fight_google_links(channel_id);`
 ];
 
 /**

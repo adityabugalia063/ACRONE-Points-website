@@ -23,6 +23,7 @@
   "author": "Acrone Points Team",
   "license": "MIT",
   "dependencies": {
-    "@libsql/client": "^0.18.0"
+    "@libsql/client": "^0.18.0",
+    "three": "^0.187.0"
   }
 }

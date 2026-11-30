@@ -8,6 +8,8 @@ import { ensureDbReady, closeDb } from './db/index.js';
 import { Router } from './router.js';
 import { registerBotRoutes } from './routes/botRoutes.js';
 import { registerPublicRoutes } from './routes/publicRoutes.js';
+import { registerFishFightRoutes } from './routes/fishFightRoutes.js';
+import { registerFishFightAuthRoutes } from './routes/fishFightAuthRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,7 +25,7 @@ router.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Bot-Timestamp, X-Bot-Nonce, X-Bot-Signature, Idempotency-Key, X-Admin-Secret'
+    'Content-Type, Authorization, X-Bot-Timestamp, X-Bot-Nonce, X-Bot-Signature, Idempotency-Key, X-Admin-Secret, X-FishFight-Session'
   );
 
   // Security Headers
@@ -89,6 +91,8 @@ router.use((req, res, next) => {
 // Register all API routes
 registerBotRoutes(router);
 registerPublicRoutes(router);
+registerFishFightRoutes(router);
+registerFishFightAuthRoutes(router);
 
 // MIME type map for static assets
 const MIME_TYPES = {
@@ -103,7 +107,9 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
-  '.webp': 'image/webp'
+  '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json'
 };
 
 function sendStatic(req, res, filePath, contentType, cacheControl = 'public, max-age=86400') {
@@ -178,7 +184,7 @@ export async function app(req, res) {
       return;
     }
 
-    // 3. Fallback for public web client (SPA routing for /u/* and /)
+    // 3. Fallback for public web client (SPA routing for /u/*, /, and /fishfight/*)
     if (
       pathname === '/' ||
       pathname === '/u' ||
@@ -187,6 +193,17 @@ export async function app(req, res) {
       const indexPath = path.join(publicDir, 'index.html');
       if (fs.existsSync(indexPath)) {
         sendStatic(req, res, indexPath, 'text/html; charset=utf-8', 'no-cache');
+        return;
+      }
+    }
+
+    if (
+      pathname === '/fishfight' ||
+      pathname.startsWith('/fishfight/')
+    ) {
+      const ffPath = path.join(publicDir, 'fishfight.html');
+      if (fs.existsSync(ffPath)) {
+        sendStatic(req, res, ffPath, 'text/html; charset=utf-8', 'no-cache');
         return;
       }
     }

@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { Router } from '../server/router.js';
 import { registerBotRoutes } from '../server/routes/botRoutes.js';
 import { registerPublicRoutes } from '../server/routes/publicRoutes.js';
+import { registerFishFightRoutes } from '../server/routes/fishFightRoutes.js';
+import { registerFishFightAuthRoutes } from '../server/routes/fishFightAuthRoutes.js';
 import { config } from '../server/config.js';
 import { ensureDbReady } from '../server/db/index.js';
 
@@ -9,6 +11,8 @@ export function createTestRouter() {
   const router = new Router();
   registerBotRoutes(router);
   registerPublicRoutes(router);
+  registerFishFightRoutes(router);
+  registerFishFightAuthRoutes(router);
   return router;
 }
 
