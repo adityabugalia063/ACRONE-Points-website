@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { queryOne, queryAll, execute, withTransaction } from '../db/index.js';
-import { config } from '../config.js';
+import { config, isGoogleOAuthConfigured } from '../config.js';
 
 const GOOGLE_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -49,16 +49,79 @@ export function decryptPayload(cipherString, secretKey = config.fishFightSession
 }
 
 export class FishFightAuthService {
+  static isConfigured() {
+    return isGoogleOAuthConfigured();
+  }
+
+  static getSessionSecret() {
+    if (!config.fishFightSessionSecret) {
+      throw new Error('FISH_FIGHT_SESSION_SECRET is not configured');
+    }
+    return config.fishFightSessionSecret;
+  }
+
+  static sanitizeReturnUrl(rawReturnUrl, req = null) {
+    if (!rawReturnUrl || typeof rawReturnUrl !== 'string') return '/';
+    const trimmed = rawReturnUrl.trim();
+    if (!trimmed) return '/';
+
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+      return trimmed;
+    }
+
+    try {
+      const parsed = new URL(trimmed);
+      const reqHost = req?.headers?.['x-forwarded-host'] || req?.headers?.host || '';
+      let siteHost = '';
+      try {
+        siteHost = new URL(config.siteBaseUrl).host;
+      } catch (_) {}
+
+      if (parsed.host && (parsed.host === reqHost || parsed.host === siteHost)) {
+        return `${parsed.pathname}${parsed.search}` || '/';
+      }
+    } catch (_) {}
+
+    return '/';
+  }
+
+  static resolveRedirectUri(req = null, explicitRedirectUri = null) {
+    if (explicitRedirectUri && typeof explicitRedirectUri === 'string') {
+      try {
+        const parsed = new URL(explicitRedirectUri.trim());
+        const reqHost = req?.headers?.['x-forwarded-host'] || req?.headers?.host || '';
+        let siteHost = '';
+        try { siteHost = new URL(config.siteBaseUrl).host; } catch (_) {}
+        if (parsed.host && (parsed.host === reqHost || parsed.host === siteHost)) {
+          return parsed.toString();
+        }
+      } catch (_) {}
+    }
+
+    if (config.googleRedirectUriExplicit) {
+      return config.googleRedirectUri;
+    }
+
+    const reqHost = req?.headers?.['x-forwarded-host'] || req?.headers?.host;
+    if (reqHost) {
+      const proto = req?.headers?.['x-forwarded-proto'] || (config.isProduction || config.isVercel ? 'https' : 'http');
+      return `${proto}://${reqHost}/fishfight/auth/callback`;
+    }
+
+    return config.googleRedirectUri;
+  }
+
   /**
    * Generates a tamper-proof signed OAuth state string containing timestamp and nonce.
    */
   static generateOAuthState(customData = {}) {
+    const secret = this.getSessionSecret();
     const timestamp = Date.now();
     const nonce = crypto.randomUUID();
     const payload = JSON.stringify({ ...customData, timestamp, nonce });
     const payloadBase64 = Buffer.from(payload, 'utf8').toString('base64url');
     const sig = crypto
-      .createHmac('sha256', config.fishFightSessionSecret)
+      .createHmac('sha256', secret)
       .update(payloadBase64)
       .digest('base64url');
     return `${payloadBase64}.${sig}`;
@@ -69,12 +132,13 @@ export class FishFightAuthService {
    * Rejects if expired (10 minutes drift) or forged.
    */
   static verifyOAuthState(stateString, maxAgeMs = 10 * 60 * 1000) {
+    const secret = this.getSessionSecret();
     if (!stateString || typeof stateString !== 'string' || !stateString.includes('.')) {
       throw new Error('Invalid OAuth state format');
     }
     const [payloadBase64, sig] = stateString.split('.');
     const expectedSig = crypto
-      .createHmac('sha256', config.fishFightSessionSecret)
+      .createHmac('sha256', secret)
       .update(payloadBase64)
       .digest('base64url');
 
@@ -96,10 +160,14 @@ export class FishFightAuthService {
    * Generates the Google OAuth authorization URL.
    */
   static getAuthorizationUrl(redirectUri = config.googleRedirectUri, customData = {}) {
-    const state = this.generateOAuthState(customData);
+    const resolvedRedirectUri = redirectUri || config.googleRedirectUri;
+    const state = this.generateOAuthState({
+      ...customData,
+      redirectUri: resolvedRedirectUri
+    });
     const params = new URLSearchParams({
       client_id: config.googleClientId,
-      redirect_uri: redirectUri,
+      redirect_uri: resolvedRedirectUri,
       response_type: 'code',
       scope: REQUIRED_SCOPES,
       access_type: 'offline',
@@ -242,6 +310,7 @@ export class FishFightAuthService {
    * Generates a signed session token for Fish Fight authenticated operations.
    */
   static createSessionToken(player, googleSub, expiresInSeconds = 7 * 24 * 3600) {
+    const secret = this.getSessionSecret();
     const payload = {
       sub: googleSub,
       playerId: player.id,
@@ -256,7 +325,7 @@ export class FishFightAuthService {
     const encodedHeader = Buffer.from(JSON.stringify(header)).toString('base64url');
     const encodedPayload = Buffer.from(JSON.stringify(payload)).toString('base64url');
     const signature = crypto
-      .createHmac('sha256', config.fishFightSessionSecret)
+      .createHmac('sha256', secret)
       .update(`${encodedHeader}.${encodedPayload}`)
       .digest('base64url');
 
@@ -267,6 +336,9 @@ export class FishFightAuthService {
    * Verifies a session token.
    */
   static verifySessionToken(tokenString) {
+    if (!config.fishFightSessionSecret) {
+      return null;
+    }
     if (!tokenString || typeof tokenString !== 'string' || !tokenString.includes('.')) {
       return null;
     }

@@ -1,40 +1,37 @@
-import crypto from 'node:crypto';
 import { FishFightService } from '../services/fishFightService.js';
-import { FishFightAuthService } from '../services/fishFightAuthService.js';
+import { requireFishFightAuth, requireSameOriginCsrf } from './fishFightAuthRoutes.js';
 import { PlayerService } from '../services/playerService.js';
 import { WaterCastleService } from '../services/waterCastleService.js';
 import { queryOne, queryAll } from '../db/index.js';
 import { publicRateLimiter } from '../middleware/rateLimiter.js';
 
 export function registerFishFightRoutes(router) {
-  // 1. Create a challenge
-  router.post('/api/v1/fishfight/challenges', publicRateLimiter, async (req, res) => {
+  // 1. Create a challenge (Authenticated player from verified session only)
+  router.post('/api/v1/fishfight/challenges', publicRateLimiter, requireSameOriginCsrf, requireFishFightAuth, async (req, res) => {
     try {
-      const { challengerId, challengerPublicId, targetPlayerId, stakeAmount } = req.body || {};
+      const { targetPlayerId, targetPublicId, stakeAmount } = req.body || {};
 
-      let player = null;
-      if (challengerId) {
-        player = await queryOne('SELECT * FROM players WHERE id = ?', [challengerId]);
-      } else if (challengerPublicId) {
-        player = await PlayerService.getPlayerByPublicId(challengerPublicId);
-      }
-
+      const player = await queryOne('SELECT * FROM players WHERE id = ?', [req.fishFightUser.playerId]);
       if (!player) {
         return res.status(404).json({
           error: 'PLAYER_NOT_FOUND',
-          message: 'Challenger player record not found'
+          message: 'Authenticated player record not found'
         });
       }
 
-      const parsedStake = Math.max(0, parseInt(stakeAmount, 10) || 0);
-
-      // Enforce economic safety gate
-      const paidSettlementEnabled = String(process.env.PAID_STAKE_SETTLEMENT_ENABLED || 'false').toLowerCase() === 'true';
-      if (parsedStake > 0 && !paidSettlementEnabled) {
-        // Run in simulated test credit mode
+      let resolvedTargetId = null;
+      if (targetPlayerId) {
+        const target = await queryOne('SELECT id FROM players WHERE id = ?', [targetPlayerId]);
+        if (target) resolvedTargetId = target.id;
+      } else if (targetPublicId) {
+        const target = await PlayerService.getPlayerByPublicId(targetPublicId);
+        if (target) resolvedTargetId = target.id;
       }
 
-      const challenge = await FishFightService.createChallenge(player.id, targetPlayerId || null, parsedStake);
+      const parsedStake = Math.max(0, parseInt(stakeAmount, 10) || 0);
+      const paidSettlementEnabled = String(process.env.PAID_STAKE_SETTLEMENT_ENABLED || 'false').toLowerCase() === 'true';
+
+      const challenge = await FishFightService.createChallenge(player.id, resolvedTargetId, parsedStake);
 
       return res.status(201).json({
         success: true,
@@ -49,34 +46,16 @@ export function registerFishFightRoutes(router) {
     }
   });
 
-  // 1B. Create an AI Practice Battle (Free, scaled by level)
-  router.post('/api/v1/fishfight/ai/challenge', publicRateLimiter, async (req, res) => {
+  // 1B. Create an AI Practice Battle (Free, Authenticated Session Required, Min 5 Real Usable Fish)
+  router.post('/api/v1/fishfight/ai/challenge', publicRateLimiter, requireSameOriginCsrf, requireFishFightAuth, async (req, res) => {
     try {
-      const { playerId, playerPublicId, guestName, aiLevel } = req.body || {};
+      const { aiLevel } = req.body || {};
 
-      let player = null;
-      const authHeader = req.headers.authorization || req.headers['x-fishfight-session'] || '';
-      const sessionToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
-      if (sessionToken) {
-        const sessionPayload = FishFightAuthService.verifySessionToken(sessionToken);
-        if (sessionPayload?.playerId) {
-          player = await queryOne('SELECT * FROM players WHERE id = ?', [sessionPayload.playerId]);
-        }
-      }
-
-      if (!player && playerId) {
-        player = await queryOne('SELECT * FROM players WHERE id = ?', [playerId]);
-      } else if (!player && playerPublicId) {
-        player = await PlayerService.getPlayerByPublicId(playerPublicId);
-      }
-
-      // Guest player support: allow anyone to jump in without login
+      const player = await queryOne('SELECT * FROM players WHERE id = ?', [req.fishFightUser.playerId]);
       if (!player) {
-        const guestId = `GUEST_${crypto.randomUUID().slice(0, 12)}`;
-        player = await PlayerService.upsertPlayer({
-          youtubeChannelId: guestId,
-          displayName: (guestName || 'Challenger').trim(),
-          avatarUrl: '/assets/castles/water_castle_level_00.png'
+        return res.status(404).json({
+          error: 'PLAYER_NOT_FOUND',
+          message: 'Authenticated GOTI player record not found'
         });
       }
 
@@ -87,14 +66,19 @@ export function registerFishFightRoutes(router) {
         ...match
       });
     } catch (err) {
-      return res.status(400).json({
+      const statusMap = {
+        INSUFFICIENT_FISH: 400,
+        PLAYER_NOT_FOUND: 404
+      };
+      return res.status(statusMap[err.code] || 400).json({
         error: err.code || 'AI_MATCH_ERROR',
-        message: err.message
+        message: err.message,
+        available: err.available
       });
     }
   });
 
-  // 2. Read-only Safe Challenge Preview DTO
+  // 2. Read-only Safe Challenge Preview DTO (Public, no login required)
   router.get('/api/v1/fishfight/challenges/:token', publicRateLimiter, async (req, res) => {
     try {
       const { token } = req.params;
@@ -109,35 +93,16 @@ export function registerFishFightRoutes(router) {
     }
   });
 
-  // 3. Accept a challenge
-  router.post('/api/v1/fishfight/challenges/:token/accept', publicRateLimiter, async (req, res) => {
+  // 3. Accept a challenge (Authenticated Session Required)
+  router.post('/api/v1/fishfight/challenges/:token/accept', publicRateLimiter, requireSameOriginCsrf, requireFishFightAuth, async (req, res) => {
     try {
       const { token } = req.params;
-      const { accepterId, accepterPublicId } = req.body || {};
-
-      let player = null;
-      const authHeader = req.headers.authorization || req.headers['x-fishfight-session'] || '';
-      let sessionToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
-      if (!sessionToken && req.cookies?.goti_session) {
-        sessionToken = req.cookies.goti_session;
-      }
-      if (sessionToken) {
-        const sessionPayload = FishFightAuthService.verifySessionToken(sessionToken);
-        if (sessionPayload?.playerId) {
-          player = await queryOne('SELECT * FROM players WHERE id = ?', [sessionPayload.playerId]);
-        }
-      }
-
-      if (!player && accepterId) {
-        player = await queryOne('SELECT * FROM players WHERE id = ?', [accepterId]);
-      } else if (!player && accepterPublicId) {
-        player = await PlayerService.getPlayerByPublicId(accepterPublicId);
-      }
+      const player = await queryOne('SELECT * FROM players WHERE id = ?', [req.fishFightUser.playerId]);
 
       if (!player) {
         return res.status(404).json({
           error: 'PLAYER_NOT_FOUND',
-          message: 'Accepter player record not found'
+          message: 'Authenticated accepter player record not found'
         });
       }
 
@@ -167,7 +132,7 @@ export function registerFishFightRoutes(router) {
   router.get('/api/v1/fishfight/matches/:matchId', publicRateLimiter, async (req, res) => {
     try {
       const { matchId } = req.params;
-      const match = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
+      let match = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
       if (!match) {
         return res.status(404).json({ error: 'MATCH_NOT_FOUND', message: 'Match not found' });
       }
@@ -175,12 +140,11 @@ export function registerFishFightRoutes(router) {
       const now = Date.now();
       if (match.status === 'preparing' && now > match.prep_expires_at) {
         await FishFightService.resolvePreparationTimeout(matchId);
-        const updated = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
-        return res.status(200).json(updated);
+        match = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
       }
 
-      const p1 = await queryOne('SELECT public_player_id, display_name FROM players WHERE id = ?', [match.player1_id]);
-      const p2 = await queryOne('SELECT public_player_id, display_name FROM players WHERE id = ?', [match.player2_id]);
+      const p1 = await queryOne('SELECT public_player_id, display_name, youtube_channel_id FROM players WHERE id = ?', [match.player1_id]);
+      const p2 = await queryOne('SELECT public_player_id, display_name, youtube_channel_id FROM players WHERE id = ?', [match.player2_id]);
 
       let stakePerPlayer = 0;
       if (match.challenge_id) {
@@ -191,7 +155,7 @@ export function registerFishFightRoutes(router) {
       const platformFee = Math.floor(totalPool * 0.05);
       const winnerPayout = totalPool - platformFee;
       const netProfit = winnerPayout - stakePerPlayer;
-      const isAiMatch = Boolean(p2?.public_player_id?.startsWith('AI_') || !match.challenge_id || stakePerPlayer === 0);
+      const isAiMatch = Boolean(match.id.startsWith('ffm_ai_') || p2?.youtube_channel_id?.startsWith('AI_GUARDIAN_'));
 
       return res.status(200).json({
         matchId: match.id,
@@ -229,30 +193,15 @@ export function registerFishFightRoutes(router) {
     }
   });
 
-  // 5. Lock Team Lineup
-  router.post('/api/v1/fishfight/matches/:matchId/lock', publicRateLimiter, async (req, res) => {
+  // 5. Lock Team Lineup (Authenticated Session & Match Participant Required)
+  router.post('/api/v1/fishfight/matches/:matchId/lock', publicRateLimiter, requireSameOriginCsrf, requireFishFightAuth, async (req, res) => {
     try {
       const { matchId } = req.params;
-      const { playerId, playerPublicId, teamSlots, formation, tactic } = req.body || {};
+      const { teamSlots, formation, tactic } = req.body || {};
 
-      let player = null;
-      const authHeader = req.headers.authorization || req.headers['x-fishfight-session'] || '';
-      const sessionToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
-      if (sessionToken) {
-        const sessionPayload = FishFightAuthService.verifySessionToken(sessionToken);
-        if (sessionPayload?.playerId) {
-          player = await queryOne('SELECT * FROM players WHERE id = ?', [sessionPayload.playerId]);
-        }
-      }
-
-      if (!player && playerId) {
-        player = await queryOne('SELECT * FROM players WHERE id = ?', [playerId]);
-      } else if (!player && playerPublicId) {
-        player = await PlayerService.getPlayerByPublicId(playerPublicId);
-      }
-
+      const player = await queryOne('SELECT * FROM players WHERE id = ?', [req.fishFightUser.playerId]);
       if (!player) {
-        return res.status(404).json({ error: 'PLAYER_NOT_FOUND', message: 'Player not found' });
+        return res.status(404).json({ error: 'PLAYER_NOT_FOUND', message: 'Authenticated player not found' });
       }
 
       const result = await FishFightService.lockTeam(
@@ -269,10 +218,14 @@ export function registerFishFightRoutes(router) {
       });
     } catch (err) {
       const statusMap = {
+        NOT_MATCH_PARTICIPANT: 403,
+        ALREADY_LOCKED: 409,
         MATCH_NOT_PREPARING: 409,
         PREPARATION_EXPIRED: 410,
         INVALID_TEAM_SIZE: 400,
-        INSUFFICIENT_FISH_QUANTITY: 400
+        INVALID_COMBAT_FISH: 400,
+        INSUFFICIENT_FISH_QUANTITY: 400,
+        OPPONENT_INSUFFICIENT_FISH: 409
       };
       return res.status(statusMap[err.code] || 400).json({
         error: err.code || 'LOCK_ERROR',

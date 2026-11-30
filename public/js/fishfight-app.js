@@ -2,12 +2,13 @@ import { FishFightArena3D } from './fishfight-arena3d.js';
 
 class FishFightApp {
   constructor() {
-    this.sessionToken = localStorage.getItem('ff_session_token') || null;
     this.currentUser = null;
     this.currentMatchId = null;
     this.currentChallengeToken = null;
-    this.currentMatchPlayerPublicId = null;
+    this.currentMatchMeta = null;
+    this.currentReplay = null;
     this.selectedAiLevel = 5;
+    this._oauthInFlight = false;
 
     this.selectedSlots = [null, null, null, null, null]; // 5 slots
     this.currentFormation = 'balanced';
@@ -19,25 +20,55 @@ class FishFightApp {
 
     this.arena = null;
     this.prepTimerInterval = null;
+    this.opponentPoller = null;
 
     this.init();
   }
 
+  showStatusBanner(type, messageHtml) {
+    const banner = document.getElementById('ff-status-banner');
+    const body = document.getElementById('ff-status-banner-body');
+    if (!banner || !body) return;
+
+    const styles = {
+      error: { border: 'rgba(239,68,68,0.45)', bg: 'rgba(239,68,68,0.12)', color: '#FCA5A5' },
+      warning: { border: 'rgba(245,158,11,0.45)', bg: 'rgba(245,158,11,0.12)', color: '#FDE68A' },
+      info: { border: 'rgba(56,189,248,0.45)', bg: 'rgba(56,189,248,0.12)', color: '#BAE6FD' },
+      success: { border: 'rgba(16,185,129,0.45)', bg: 'rgba(16,185,129,0.12)', color: '#A7F3D0' }
+    };
+    const s = styles[type] || styles.info;
+    banner.style.borderColor = s.border;
+    banner.style.background = s.bg;
+    banner.style.color = s.color;
+    body.innerHTML = messageHtml;
+    banner.style.display = 'flex';
+  }
+
+  clearStatusBanner() {
+    const banner = document.getElementById('ff-status-banner');
+    if (banner) banner.style.display = 'none';
+  }
+
   async init() {
+    document.getElementById('ff-status-banner-close')?.addEventListener('click', () => this.clearStatusBanner());
+
     const url = new URL(window.location.href);
     const authError = url.searchParams.get('auth_error');
     if (authError) {
-      const msg = url.searchParams.get('message') || authError;
-      alert(`Google Login Notice: ${decodeURIComponent(msg)}`);
+      const msg = decodeURIComponent(url.searchParams.get('message') || authError);
+      const errBox = document.getElementById('ff-auth-error-box');
+      if (errBox) {
+        errBox.textContent = msg;
+        errBox.style.display = 'block';
+      }
+      this.showStatusBanner('error', `<strong>Google Sign-In Error:</strong> ${this.escapeHtml(msg)}`);
       url.searchParams.delete('auth_error');
       url.searchParams.delete('message');
       window.history.replaceState({}, document.title, url.pathname + (url.search || ''));
     }
 
-    const sessionFromQuery = url.searchParams.get('session');
-    if (sessionFromQuery) {
-      this.sessionToken = sessionFromQuery;
-      localStorage.setItem('ff_session_token', sessionFromQuery);
+    // Clean up any legacy query parameter without trusting client-supplied session tokens
+    if (url.searchParams.has('session')) {
       url.searchParams.delete('session');
       window.history.replaceState({}, document.title, url.pathname + (url.search || ''));
     }
@@ -54,8 +85,9 @@ class FishFightApp {
   }
 
   initAuthRequiredView() {
-    document.getElementById('btn-ff-login-required')?.addEventListener('click', () => {
-      this.startGoogleOAuth(window.location.href);
+    const btn = document.getElementById('btn-ff-login-required');
+    btn?.addEventListener('click', () => {
+      this.startGoogleOAuth(window.location.pathname + window.location.search, btn);
     });
   }
 
@@ -564,57 +596,62 @@ class FishFightApp {
   }
 
   async startAiBattle() {
+    if (!this.currentUser) {
+      this.showStatusBanner('error', 'Please sign in with Google and verify your YouTube channel to enter AI Fish Fight.');
+      this.switchView('view-auth-required');
+      return;
+    }
+
     const startAiBtn = document.getElementById('start-ai-battle-btn');
     if (startAiBtn) {
       startAiBtn.disabled = true;
-      startAiBtn.innerText = 'Summoning AI Guardian...';
+      startAiBtn.innerText = 'Creating AI Battle...';
     }
+    this.showStatusBanner('info', '⚔️ Creating AI Battle and verifying your fish collection...');
 
     try {
-      const body = {
-        aiLevel: this.selectedAiLevel || 5
-      };
-      if (this.currentUser?.publicPlayerId) {
-        body.playerPublicId = this.currentUser.publicPlayerId;
-      } else {
-        body.guestName = 'Challenger';
-      }
-
       const res = await fetch('/api/v1/fishfight/ai/challenge', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
-          'Content-Type': 'application/json',
-          ...(this.sessionToken ? { Authorization: `Bearer ${this.sessionToken}` } : {})
+          'Content-Type': 'application/json'
         },
-        body: JSON.stringify(body)
+        body: JSON.stringify({
+          aiLevel: this.selectedAiLevel || 5
+        })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        this.currentUser = null;
+        this.renderUserBadge();
+        this.showStatusBanner('error', 'Session expired. Please sign in with Google again.');
+        this.switchView('view-auth-required');
+        return;
+      }
+
       if (!res.ok) {
-        alert(data.message || 'Could not start AI battle');
-        if (startAiBtn) {
-          startAiBtn.disabled = false;
-          startAiBtn.innerText = '⚔️ ENTER FREE AI PRACTICE BATTLE';
+        console.error('[FishFight] AI challenge creation failed:', res.status, data);
+        if (data.error === 'INSUFFICIENT_FISH') {
+          const colUrl = `/u/${encodeURIComponent(this.currentUser.publicPlayerId)}/fish`;
+          this.showStatusBanner(
+            'warning',
+            `<strong>5 Fish Required:</strong> ${this.escapeHtml(data.message || 'You need at least 5 usable fish in your collection to battle.')} <a href="${colUrl}" style="color:#38BDF8;text-decoration:underline;font-weight:700;margin-left:6px;">🐟 View Your Collection</a>`
+          );
+        } else {
+          this.showStatusBanner('error', `<strong>AI Battle Error:</strong> ${this.escapeHtml(data.message || 'Could not start AI battle.')}`);
         }
         return;
       }
 
-      if (data.player1) {
-        this.currentMatchPlayerPublicId = data.player1.publicPlayerId;
-        if (!this.currentUser) {
-          this.currentUser = {
-            publicPlayerId: data.player1.publicPlayerId,
-            displayName: data.player1.displayName,
-            avatarUrl: '/assets/castles/water_castle_level_00.png'
-          };
-          this.renderUserBadge();
-        }
-      }
-
+      this.clearStatusBanner();
       this.currentMatchId = data.matchId;
+      this.selectedSlots = [null, null, null, null, null];
       await this.loadMatch(data.matchId);
     } catch (err) {
-      alert('Error starting AI practice: ' + err.message);
+      console.error('[FishFight] Error starting AI practice:', err);
+      this.showStatusBanner('error', `<strong>Error starting AI battle:</strong> ${this.escapeHtml(err.message)}`);
+    } finally {
       if (startAiBtn) {
         startAiBtn.disabled = false;
         startAiBtn.innerText = '⚔️ ENTER FREE AI PRACTICE BATTLE';
@@ -623,30 +660,25 @@ class FishFightApp {
   }
 
   async restoreAuthSession() {
+    const authPill = document.getElementById('auth-pill');
+    if (authPill) authPill.innerHTML = '<span>Loading your GOTI account...</span>';
+
     try {
-      const headers = {};
-      if (this.sessionToken) {
-        headers['Authorization'] = `Bearer ${this.sessionToken}`;
-      }
-      const res = await fetch('/api/v1/fishfight/auth/me', {
-        headers,
+      const res = await fetch('/api/v1/auth/me', {
         credentials: 'same-origin'
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && (data.authenticated || data.publicPlayerId)) {
+        if (data && data.authenticated && data.publicPlayerId) {
           this.currentUser = data;
           this.renderUserBadge();
           return;
         }
       }
-      if (this.sessionToken) {
-        localStorage.removeItem('ff_session_token');
-        this.sessionToken = null;
-      }
       this.currentUser = null;
       this.renderUserBadge();
-    } catch {
+    } catch (err) {
+      console.error('[FishFight] Failed to restore session:', err);
       this.currentUser = null;
       this.renderUserBadge();
     }
@@ -668,29 +700,69 @@ class FishFightApp {
       document.getElementById('ff-logout-btn')?.addEventListener('click', async () => {
         try {
           await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
-        } catch (_) {}
-        localStorage.removeItem('ff_session_token');
-        this.sessionToken = null;
+        } catch (err) {
+          console.error('[FishFight] Logout error:', err);
+        }
         this.currentUser = null;
+        if (this.prepTimerInterval) clearInterval(this.prepTimerInterval);
+        if (this.opponentPoller) clearInterval(this.opponentPoller);
         this.renderUserBadge();
         this.switchView('view-auth-required');
       });
     } else {
-      authPill.innerHTML = `<button class="ff-btn ff-btn-secondary" style="padding:4px 12px;font-size:0.8rem;" id="login-nav-btn">Login with Google</button>`;
-      document.getElementById('login-nav-btn')?.addEventListener('click', () => this.startGoogleOAuth());
+      authPill.innerHTML = `<button type="button" class="ff-btn ff-btn-secondary" style="padding:4px 12px;font-size:0.8rem;" id="login-nav-btn">Login with Google</button>`;
+      const navBtn = document.getElementById('login-nav-btn');
+      navBtn?.addEventListener('click', () => this.startGoogleOAuth(window.location.pathname + window.location.search, navBtn));
     }
   }
 
-  async startGoogleOAuth(returnUrl) {
+  async startGoogleOAuth(returnUrl = null, triggerBtn = null) {
+    if (this._oauthInFlight) return;
+    this._oauthInFlight = true;
+
+    const btn = triggerBtn || document.getElementById('btn-ff-login-required') || document.getElementById('login-nav-btn');
+    const origHtml = btn ? btn.innerHTML : null;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span>Signing in with Google...</span>';
+    }
+    this.showStatusBanner('info', '🔐 Signing in with Google... Redirecting to Google authentication.');
+
     try {
-      const target = returnUrl || window.location.href;
-      const res = await fetch(`/api/v1/fishfight/auth/google/url?return_url=${encodeURIComponent(target)}`);
-      const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
+      const target = (typeof returnUrl === 'string' && returnUrl.trim())
+        ? returnUrl.trim()
+        : (window.location.pathname + window.location.search);
+
+      const res = await fetch(`/api/v1/auth/google/url?return_url=${encodeURIComponent(target)}`, {
+        credentials: 'same-origin'
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        const msg = data.message || `Server returned ${res.status} while generating Google Sign-In URL.`;
+        console.error('[FishFight Auth] OAuth URL failed:', res.status, data);
+        const errBox = document.getElementById('ff-auth-error-box');
+        if (errBox) {
+          errBox.textContent = msg;
+          errBox.style.display = 'block';
+        }
+        this.showStatusBanner('error', `<strong>Google Sign-In Error:</strong> ${this.escapeHtml(msg)}`);
+        return;
       }
+      window.location.href = data.url;
     } catch (e) {
-      alert('Could not start Google login: ' + e.message);
+      console.error('[FishFight Auth] Could not start Google login:', e);
+      const errBox = document.getElementById('ff-auth-error-box');
+      if (errBox) {
+        errBox.textContent = 'Could not start Google login: ' + e.message;
+        errBox.style.display = 'block';
+      }
+      this.showStatusBanner('error', `<strong>Could not start Google login:</strong> ${this.escapeHtml(e.message)}`);
+    } finally {
+      this._oauthInFlight = false;
+      if (btn && origHtml) {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
     }
   }
 
@@ -843,50 +915,99 @@ class FishFightApp {
   }
 
   async acceptChallenge(token) {
+    const acceptBtn = document.getElementById('accept-challenge-btn');
     if (!this.currentUser) {
-      // Must authenticate with Google first, preserving challenge URL
-      this.startGoogleOAuth(window.location.href);
+      // Must authenticate with Google first, preserving exact challenge URL
+      this.startGoogleOAuth(window.location.pathname + window.location.search, acceptBtn);
       return;
     }
 
+    if (acceptBtn) {
+      acceptBtn.disabled = true;
+      acceptBtn.innerText = 'Accepting Challenge...';
+    }
+
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (this.sessionToken) {
-        headers['Authorization'] = `Bearer ${this.sessionToken}`;
-      }
       const res = await fetch(`/api/v1/fishfight/challenges/${token}/accept`, {
         method: 'POST',
-        headers,
         credentials: 'same-origin',
-        body: JSON.stringify({ accepterPublicId: this.currentUser.publicPlayerId })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.message || 'Could not accept challenge');
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        this.currentUser = null;
+        this.renderUserBadge();
+        this.showStatusBanner('error', 'Session expired. Please sign in with Google to accept this challenge.');
+        this.startGoogleOAuth(window.location.pathname + window.location.search, acceptBtn);
         return;
       }
 
+      if (!res.ok) {
+        console.error('[FishFight] Challenge accept error:', res.status, data);
+        if (data.error === 'INSUFFICIENT_FISH') {
+          const colUrl = `/u/${encodeURIComponent(this.currentUser.publicPlayerId)}/fish`;
+          this.showStatusBanner(
+            'warning',
+            `<strong>5 Fish Required:</strong> ${this.escapeHtml(data.message)} <a href="${colUrl}" style="color:#38BDF8;text-decoration:underline;font-weight:700;margin-left:6px;">🐟 View Collection</a>`
+          );
+        } else {
+          this.showStatusBanner('error', `<strong>Could not accept challenge:</strong> ${this.escapeHtml(data.message || 'Unknown error')}`);
+        }
+        return;
+      }
+
+      this.clearStatusBanner();
       this.currentMatchId = data.matchId;
-      this.loadMatch(data.matchId);
+      this.selectedSlots = [null, null, null, null, null];
+      await this.loadMatch(data.matchId);
     } catch (e) {
-      alert('Accept error: ' + e.message);
+      console.error('[FishFight] Accept error:', e);
+      this.showStatusBanner('error', `<strong>Accept error:</strong> ${this.escapeHtml(e.message)}`);
+    } finally {
+      if (acceptBtn) {
+        acceptBtn.disabled = false;
+        acceptBtn.innerText = 'ACCEPT FISH FIGHT CHALLENGE';
+      }
     }
   }
 
   // View B: Lineup Preparation & Slot Selection
   async loadMatch(matchId) {
+    this.showStatusBanner('info', '🐟 Preparing your team & loading fish inventory...');
     try {
-      const res = await fetch(`/api/v1/fishfight/matches/${matchId}`);
-      const match = await res.json();
+      const res = await fetch(`/api/v1/fishfight/matches/${matchId}`, {
+        credentials: 'same-origin'
+      });
+      const match = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error('[FishFight] Failed to fetch match:', res.status, match);
+        this.showStatusBanner('error', `<strong>Match Load Error:</strong> ${this.escapeHtml(match.message || 'Could not load match')}`);
+        return;
+      }
 
       if (match.status === 'completed') {
+        this.clearStatusBanner();
         this.startArenaReplay(matchId);
+        return;
+      }
+
+      if (match.status === 'aborted' || match.status === 'forfeit') {
+        this.showStatusBanner('warning', `This match has ended (${this.escapeHtml(match.status)}). <a href="/fishfight" style="color:#38BDF8;text-decoration:underline;margin-left:6px;">Return to Lobby</a>`);
+        this.switchView('view-home');
         return;
       }
 
       this.switchView('view-prep');
       this.startPrepTimer(match.prepRemainingSeconds || 120);
+
+      const isP1 = !this.currentUser || this.currentUser.publicPlayerId === match.player1PublicId;
+      const oppNameText = isP1 ? match.player2DisplayName : match.player1DisplayName;
+      const oppCastleLvl = isP1 ? match.p2CastleLevel : match.p1CastleLevel;
+      const oppCastleAura = isP1 ? match.p2CastleAura : match.p1CastleAura;
+      const oppCastleImg = isP1 ? match.p2CastleImage : match.p1CastleImage;
+      const oppIsLocked = isP1 ? match.p2Locked : match.p1Locked;
 
       // Opponent Banner in preparation view
       const oppBanner = document.getElementById('prep-opponent-banner');
@@ -902,13 +1023,13 @@ class FishFightApp {
 
       if (oppBanner) {
         oppBanner.style.display = 'grid';
-        if (oppName) oppName.innerText = match.player2DisplayName || 'Challenger';
-        if (oppDetails) oppDetails.innerText = `Castle Level ${match.p2CastleLevel || 0} • +${match.p2CastleAura || 0}% Castle Aura`;
-        if (oppImg) oppImg.src = match.p2CastleImage || '/assets/castles/fallback_castle.svg';
+        if (oppName) oppName.innerText = oppNameText || 'Opponent';
+        if (oppDetails) oppDetails.innerText = `Castle Level ${oppCastleLvl || 0} • +${oppCastleAura || 0}% Castle Aura`;
+        if (oppImg) oppImg.src = oppCastleImg || '/assets/castles/fallback_castle.svg';
         if (oppStatus) {
-          oppStatus.innerText = match.p2Locked ? '✓ Lineup Locked & Ready' : 'Lineup Preparing...';
-          oppStatus.style.background = match.p2Locked ? 'rgba(34,197,94,0.15)' : 'rgba(234,179,8,0.15)';
-          oppStatus.style.color = match.p2Locked ? '#4ade80' : '#facc15';
+          oppStatus.innerText = oppIsLocked ? '✓ Lineup Locked & Ready' : 'Lineup Preparing...';
+          oppStatus.style.background = oppIsLocked ? 'rgba(34,197,94,0.15)' : 'rgba(234,179,8,0.15)';
+          oppStatus.style.color = oppIsLocked ? '#4ade80' : '#facc15';
         }
 
         const stake = match.stakePerPlayer || 0;
@@ -927,45 +1048,92 @@ class FishFightApp {
 
       // Load inventory
       const pubId = this.currentUser?.publicPlayerId || match.player1PublicId;
+      const lockBtn = document.getElementById('lock-team-btn');
       if (pubId) {
-        this.currentMatchPlayerPublicId = pubId;
-        const invRes = await fetch(`/api/v1/fishfight/players/${pubId}/inventory`);
-        const invData = await invRes.json();
+        const invRes = await fetch(`/api/v1/fishfight/players/${encodeURIComponent(pubId)}/inventory`, {
+          credentials: 'same-origin'
+        });
+        const invData = await invRes.json().catch(() => ({}));
+        if (!invRes.ok) {
+          throw new Error(invData.message || 'Could not load fish inventory');
+        }
         this.availableInventory = invData.inventory || [];
-        this.renderInventory();
+        const totalUsable = this.availableInventory.reduce((sum, f) => sum + (f.availableQuantity || 0), 0);
 
-        // Auto-assign first 5 fish into slots if empty
-        if (this.selectedSlots.every(s => s === null) && this.availableInventory.length >= 5) {
-          for (let i = 0; i < 5; i++) {
-            this.selectedSlots[i] = this.availableInventory[i];
+        if (totalUsable < 5) {
+          const colUrl = `/u/${encodeURIComponent(pubId)}/fish`;
+          this.showStatusBanner(
+            'warning',
+            `<strong>5 Fish Required:</strong> You need at least 5 usable fish in your collection (you currently have ${totalUsable}). <a href="${colUrl}" style="color:#38BDF8;text-decoration:underline;font-weight:700;margin-left:6px;">🐟 Open Collection</a>`
+          );
+          if (lockBtn) lockBtn.disabled = true;
+        } else {
+          this.clearStatusBanner();
+          if (lockBtn) {
+            lockBtn.disabled = false;
+            lockBtn.innerText = 'LOCK TEAM & ENTER BATTLE';
+          }
+          // Auto-assign first 5 available fish copies into slots if empty
+          if (this.selectedSlots.every(s => s === null)) {
+            let slotIdx = 0;
+            for (const fish of this.availableInventory) {
+              const qty = fish.availableQuantity || 0;
+              for (let c = 0; c < qty && slotIdx < 5; c++) {
+                this.selectedSlots[slotIdx++] = fish;
+              }
+              if (slotIdx >= 5) break;
+            }
           }
         }
+        this.renderInventory();
       }
 
       this.renderSlots();
     } catch (e) {
-      alert('Failed to load match: ' + e.message);
+      console.error('[FishFight] Failed to load match:', e);
+      this.showStatusBanner('error', `<strong>Failed to load match:</strong> ${this.escapeHtml(e.message)}`);
     }
   }
 
   startPrepTimer(seconds) {
     if (this.prepTimerInterval) clearInterval(this.prepTimerInterval);
-    let remaining = seconds;
-    const total = 30;
+    let remaining = Math.max(0, Number(seconds) || 0);
+    const total = Math.max(1, remaining);
 
     const fill = document.getElementById('prep-timer-fill');
     const text = document.getElementById('prep-timer-text');
+    if (fill) fill.style.width = '100%';
+    if (text) text.innerText = `${remaining}s`;
 
     this.prepTimerInterval = setInterval(() => {
       remaining--;
       if (fill) fill.style.width = `${Math.max(0, (remaining / total) * 100)}%`;
-      if (text) text.innerText = `${remaining}s`;
+      if (text) text.innerText = `${Math.max(0, remaining)}s`;
 
       if (remaining <= 0) {
         clearInterval(this.prepTimerInterval);
         this.checkMatchStatus();
       }
     }, 1000);
+  }
+
+  async checkMatchStatus() {
+    if (!this.currentMatchId) return;
+    try {
+      const res = await fetch(`/api/v1/fishfight/matches/${this.currentMatchId}`, {
+        credentials: 'same-origin'
+      });
+      if (!res.ok) return;
+      const match = await res.json();
+      if (match.status === 'completed') {
+        this.startArenaReplay(this.currentMatchId);
+      } else if (match.status === 'forfeit' || match.status === 'aborted') {
+        this.showStatusBanner('warning', `Preparation time expired — match status: ${this.escapeHtml(match.status)}.`);
+        this.switchView('view-home');
+      }
+    } catch (err) {
+      console.error('[FishFight] checkMatchStatus failed:', err);
+    }
   }
 
   renderSlots() {
@@ -1050,27 +1218,33 @@ class FishFightApp {
   }
 
   async lockTeam() {
+    if (!this.currentUser) {
+      this.showStatusBanner('error', 'Session expired. Please sign in with Google to lock your team.');
+      this.switchView('view-auth-required');
+      return;
+    }
+
     const emptySlot = this.selectedSlots.some(s => s === null);
     if (emptySlot) {
-      alert('You must select exactly five fish for your battle team!');
+      this.showStatusBanner('warning', 'You must select exactly five fish for your battle team!');
       return;
     }
 
     const lockBtn = document.getElementById('lock-team-btn');
     if (lockBtn) {
       lockBtn.disabled = true;
-      lockBtn.innerText = 'Locking Lineup...';
+      lockBtn.innerText = 'Starting battle...';
     }
+    this.showStatusBanner('info', '⚔️ Locking your 5-fish lineup and starting battle simulation...');
 
     try {
       const res = await fetch(`/api/v1/fishfight/matches/${this.currentMatchId}/lock`, {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.sessionToken}`
+          'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          playerPublicId: this.currentUser?.publicPlayerId || this.currentMatchPlayerPublicId,
           formation: this.currentFormation,
           tactic: this.currentTactic,
           teamSlots: this.selectedSlots.map((fish, idx) => ({
@@ -1080,9 +1254,18 @@ class FishFightApp {
         })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        this.currentUser = null;
+        this.renderUserBadge();
+        this.showStatusBanner('error', 'Session expired. Please sign in with Google again.');
+        this.switchView('view-auth-required');
+        return;
+      }
+
       if (!res.ok) {
-        alert(data.message || 'Team lock failed');
+        console.error('[FishFight] Team lock failed:', res.status, data);
+        this.showStatusBanner('error', `<strong>Team Lock Error:</strong> ${this.escapeHtml(data.message || 'Team lock failed')}`);
         if (lockBtn) {
           lockBtn.disabled = false;
           lockBtn.innerText = 'LOCK TEAM & ENTER BATTLE';
@@ -1091,33 +1274,55 @@ class FishFightApp {
       }
 
       if (data.matchStatus === 'completed' || data.status === 'completed') {
+        this.clearStatusBanner();
         this.startArenaReplay(this.currentMatchId);
       } else {
+        this.showStatusBanner('info', 'Lineup locked! Waiting for opponent to lock their team...');
         if (lockBtn) lockBtn.innerText = 'Locked! Waiting for opponent...';
         this.pollOpponentLock();
       }
     } catch (e) {
-      alert('Lock error: ' + e.message);
+      console.error('[FishFight] Lock error:', e);
+      this.showStatusBanner('error', `<strong>Lock error:</strong> ${this.escapeHtml(e.message)}`);
+      if (lockBtn) {
+        lockBtn.disabled = false;
+        lockBtn.innerText = 'LOCK TEAM & ENTER BATTLE';
+      }
     }
   }
 
   pollOpponentLock() {
-    const poller = setInterval(async () => {
+    if (this.opponentPoller) clearInterval(this.opponentPoller);
+    this.opponentPoller = setInterval(async () => {
       try {
-        const res = await fetch(`/api/v1/fishfight/matches/${this.currentMatchId}`);
+        const res = await fetch(`/api/v1/fishfight/matches/${this.currentMatchId}`, {
+          credentials: 'same-origin'
+        });
+        if (!res.ok) return;
         const match = await res.json();
-        if (match.status === 'completed' || match.status === 'forfeit') {
-          clearInterval(poller);
+        if (match.status === 'completed') {
+          clearInterval(this.opponentPoller);
+          this.opponentPoller = null;
+          this.clearStatusBanner();
           this.startArenaReplay(this.currentMatchId);
+        } else if (match.status === 'forfeit' || match.status === 'aborted') {
+          clearInterval(this.opponentPoller);
+          this.opponentPoller = null;
+          this.showStatusBanner('warning', `Match ended (${this.escapeHtml(match.status)}).`);
+          this.switchView('view-home');
         }
-      } catch {}
+      } catch (err) {
+        console.error('[FishFight] Poll error:', err);
+      }
     }, 2000);
   }
 
   // View C: 3D Battle Arena Playback
   async startArenaReplay(matchId) {
     if (this.prepTimerInterval) clearInterval(this.prepTimerInterval);
+    if (this.opponentPoller) clearInterval(this.opponentPoller);
     this.switchView('view-arena');
+    this.showStatusBanner('info', '🎬 Loading battle replay...');
 
     // Attempt mobile orientation lock to landscape
     if (window.innerWidth <= 900 && screen.orientation && screen.orientation.lock) {
@@ -1129,42 +1334,60 @@ class FishFightApp {
     }, 120);
 
     try {
-      const [matchRes, replayRes] = await Promise.all([
-        fetch(`/api/v1/fishfight/matches/${matchId}`).then(r => r.json()),
-        fetch(`/api/v1/fishfight/matches/${matchId}/replay`).then(r => r.json())
+      const [matchHttp, replayHttp] = await Promise.all([
+        fetch(`/api/v1/fishfight/matches/${matchId}`, { credentials: 'same-origin' }),
+        fetch(`/api/v1/fishfight/matches/${matchId}/replay`, { credentials: 'same-origin' })
       ]);
 
-      document.getElementById('t1-name').innerText = matchRes.player1DisplayName || 'Challenger';
-      document.getElementById('t1-aura').innerText = `+${matchRes.p1CastleAura || 0}% Castle Aura`;
-      document.getElementById('t2-name').innerText = matchRes.player2DisplayName || 'Guardian AI';
-      document.getElementById('t2-aura').innerText = `+${matchRes.p2CastleAura || 0}% Castle Aura`;
+      const matchRes = await matchHttp.json().catch(() => ({}));
+      const replayRes = await replayHttp.json().catch(() => ({}));
+      if (!matchHttp.ok || !replayHttp.ok) {
+        throw new Error(replayRes.message || matchRes.message || 'Battle replay unavailable');
+      }
+
+      this.clearStatusBanner();
+      this.currentMatchMeta = matchRes;
+      this.currentReplay = replayRes;
+
+      const t1NameEl = document.getElementById('t1-name');
+      const t1AuraEl = document.getElementById('t1-aura');
+      const t2NameEl = document.getElementById('t2-name');
+      const t2AuraEl = document.getElementById('t2-aura');
+      const roundBadgeEl = document.getElementById('round-badge');
+      if (t1NameEl) t1NameEl.innerText = matchRes.player1DisplayName || 'Challenger';
+      if (t1AuraEl) t1AuraEl.innerText = `+${matchRes.p1CastleAura || 0}% Castle Aura`;
+      if (t2NameEl) t2NameEl.innerText = matchRes.player2DisplayName || 'Guardian AI';
+      if (t2AuraEl) t2AuraEl.innerText = `+${matchRes.p2CastleAura || 0}% Castle Aura`;
+      if (roundBadgeEl) roundBadgeEl.innerText = 'ROUND 1 / 5';
+
+      // Reset speed buttons to 1x
+      document.querySelectorAll('.ff-speed-btn[data-speed]').forEach(b => {
+        if (b.dataset.speed === '1.0') b.classList.add('active');
+        else b.classList.remove('active');
+      });
 
       if (!this.arena) {
         this.arena = new FishFightArena3D(
           'ff-canvas-container',
           (event) => this.handleLiveEvent(event),
-          () => this.handleMatchFinished(replayRes)
+          () => this.handleMatchFinished(this.currentReplay)
         );
       }
+      this.arena.setSpeed(1.0);
 
       // Real slot lineups from server snapshot
       const p1Slots = replayRes.p1TeamSlots?.length ? replayRes.p1TeamSlots : [];
       const p2Slots = replayRes.p2TeamSlots?.length ? replayRes.p2TeamSlots : [];
-      if (!p1Slots.length) {
-        for (let i = 1; i <= 5; i++) {
-          p1Slots.push({ slotNumber: i, itemId: 'fish_common_sardine', maxHp: 120, row: i <= 2 ? 'front' : 'back' });
-        }
-      }
-      if (!p2Slots.length) {
-        for (let i = 1; i <= 5; i++) {
-          p2Slots.push({ slotNumber: i, itemId: 'fish_pond_perch', maxHp: 120, row: i <= 2 ? 'front' : 'back' });
-        }
+      if (!p1Slots.length || !p2Slots.length) {
+        throw new Error('Match team slots are missing from replay data');
       }
 
       this.arena.spawnTeams(p1Slots, p2Slots);
       this.arena.loadBattleReplay(replayRes.events || []);
     } catch (e) {
-      alert('Failed to load battle replay: ' + e.message);
+      console.error('[FishFight] Failed to load battle replay:', e);
+      this.showStatusBanner('error', `<strong>Failed to load battle replay:</strong> ${this.escapeHtml(e.message)}`);
+      this.switchView('view-home');
     }
   }
 
@@ -1176,18 +1399,31 @@ class FishFightApp {
       roundBadge.innerText = `ROUND ${event.roundNumber} / 5`;
     }
 
+    const resolveFishLabel = (battleId) => {
+      if (!battleId) return 'Fish';
+      const entity = this.arena?.entities?.get(battleId);
+      return entity?.name || battleId;
+    };
+
     if (ticker) {
-      if (event.eventType === 'normal_attack') {
-        const crit = event.payload.isCrit ? ' 💥 CRITICAL HIT!' : '';
-        ticker.innerText = `${event.payload.actorBattleId} attacks ${event.payload.targetBattleId} for ${event.payload.damage} damage!${crit}`;
+      if (event.eventType === 'battle_start') {
+        ticker.innerText = '⚔️ Battle started! All 10 fish entering arena...';
+      } else if (event.eventType === 'normal_attack') {
+        const dmg = event.payload?.damageDealt ?? event.payload?.damage ?? 0;
+        const crit = event.payload?.isCrit ? ' 💥 CRITICAL HIT!' : '';
+        ticker.innerText = `${resolveFishLabel(event.payload?.actorBattleId)} strikes ${resolveFishLabel(event.payload?.targetBattleId)} for ${dmg} damage!${crit}`;
       } else if (event.eventType === 'special_ability') {
-        ticker.innerText = `✨ ${event.payload.actorBattleId} activates ${event.payload.abilityName}!`;
-      } else if (event.eventType === 'combo_ability') {
-        ticker.innerText = `⚡ DUAL SYNERGY: ${event.payload.comboName} activated!`;
+        const abName = event.payload?.name || event.payload?.abilityName || 'Special Ability';
+        ticker.innerText = `✨ ${resolveFishLabel(event.payload?.actorBattleId)} activates ${abName}!`;
+      } else if (event.eventType === 'combo_activation' || event.eventType === 'combo_ability') {
+        const cName = event.payload?.name || event.payload?.comboName || 'Dual Synergy';
+        ticker.innerText = `⚡ DUAL SYNERGY: ${cName} activated!`;
       } else if (event.eventType === 'round_start') {
         ticker.innerText = `Round ${event.roundNumber} has begun!`;
+      } else if (event.eventType === 'round_end') {
+        ticker.innerText = `Round ${event.roundNumber} complete!`;
       } else if (event.eventType === 'battle_end') {
-        ticker.innerText = `Battle Concluded! Result: ${event.payload.result}`;
+        ticker.innerText = `Battle Concluded!`;
       }
     }
   }
@@ -1198,15 +1434,20 @@ class FishFightApp {
     const desc = document.getElementById('result-desc');
     const emoji = document.getElementById('result-emoji');
 
-    if (title && desc) {
-      const isP1Win = replay.result === 'p1_win';
+    if (title && desc && replay) {
+      const viewerIsP2 = Boolean(
+        this.currentUser?.publicPlayerId &&
+        this.currentMatchMeta?.player2PublicId &&
+        this.currentUser.publicPlayerId === this.currentMatchMeta.player2PublicId
+      );
       const isDraw = replay.result === 'draw';
+      const didViewerWin = viewerIsP2 ? replay.result === 'p2_win' : replay.result === 'p1_win';
 
       if (isDraw) {
         if (emoji) emoji.innerText = '⚖️';
         title.innerText = 'STALEMATE DRAW!';
         desc.innerText = `Both teams fought fiercely! Tie resolved by remaining HP % across ${replay.totalRounds} round(s).`;
-      } else if (isP1Win) {
+      } else if (didViewerWin) {
         if (emoji) emoji.innerText = '🏆';
         title.innerText = 'VICTORY!';
         desc.innerText = `Congratulations! You conquered the arena in ${replay.totalRounds} round(s)!`;

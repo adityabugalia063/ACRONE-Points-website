@@ -1,10 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createTestRouter, dispatch, generateHmacHeaders } from './testHelper.js';
 import { ensureDbReady, execute, queryOne } from '../server/db/index.js';
+import { config } from '../server/config.js';
 import { PlayerService } from '../server/services/playerService.js';
+import { FishFightAuthService } from '../server/services/fishFightAuthService.js';
 import { InventoryService } from '../server/services/inventoryService.js';
 import { WaterCastleService } from '../server/services/waterCastleService.js';
+
+async function authenticateTestPlayer(player, googleSub) {
+  await FishFightAuthService.linkAndVerifyAccount({
+    googleSub,
+    channelId: player.youtubeChannelId || player.youtube_channel_id,
+    email: `${googleSub}@example.com`
+  });
+  const token = FishFightAuthService.createSessionToken(player, googleSub);
+  return { cookie: `goti_session=${encodeURIComponent(token)}` };
+}
 
 test.before(async () => {
   await ensureDbReady();
@@ -119,6 +133,9 @@ test('Fish Fight API - Full Match Flow (Create, Accept, Inventory, Lock, Battle 
     avatarUrl: 'https://example.com/bob.png'
   });
 
+  const p1Auth = await authenticateTestPlayer({ ...p1, youtubeChannelId: p1Channel }, `sub_flow_p1_${ts}`);
+  const p2Auth = await authenticateTestPlayer({ ...p2, youtubeChannelId: p2Channel }, `sub_flow_p2_${ts}`);
+
   // Give both players fish items in inventory (total 5 fish each)
   await execute(
     'INSERT OR REPLACE INTO player_inventory (player_id, item_id, quantity, first_found_at, last_found_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -144,12 +161,21 @@ test('Fish Fight API - Full Match Flow (Create, Accept, Inventory, Lock, Battle 
     [p1.id, ts, ts]
   );
 
-  // 1. Create Challenge via API
+  // 0. Unauthenticated challenge creation must fail
+  const unauthCreate = await dispatch(router, {
+    method: 'POST',
+    url: '/api/v1/fishfight/challenges',
+    body: { challengerPublicId: p1.publicPlayerId, stakeAmount: 0 }
+  });
+  assert.equal(unauthCreate.status, 401);
+
+  // 1. Create Challenge via API (session cookie identifies challenger)
   const createRes = await dispatch(router, {
     method: 'POST',
     url: '/api/v1/fishfight/challenges',
+    headers: p1Auth,
     body: {
-      challengerPublicId: p1.publicPlayerId,
+      challengerPublicId: p2.publicPlayerId, // spoofed body must be ignored; session p1 owns it
       targetPlayerId: p2.id,
       stakeAmount: 0
     }
@@ -158,12 +184,26 @@ test('Fish Fight API - Full Match Flow (Create, Accept, Inventory, Lock, Battle 
   const token = createRes.json.token;
   assert.ok(token);
 
-  // Challenger cannot accept own challenge
+  // Unauthenticated accept must fail (while public preview succeeds)
+  const previewOk = await dispatch(router, {
+    method: 'GET',
+    url: `/api/v1/fishfight/challenges/${token}`
+  });
+  assert.equal(previewOk.status, 200);
+  const unauthAccept = await dispatch(router, {
+    method: 'POST',
+    url: `/api/v1/fishfight/challenges/${token}/accept`,
+    body: { accepterPublicId: p2.publicPlayerId }
+  });
+  assert.equal(unauthAccept.status, 401);
+
+  // Challenger cannot accept own challenge (even if spoofing p2 in body)
   const ownAcceptRes = await dispatch(router, {
     method: 'POST',
     url: `/api/v1/fishfight/challenges/${token}/accept`,
+    headers: p1Auth,
     body: {
-      accepterPublicId: p1.publicPlayerId
+      accepterPublicId: p2.publicPlayerId
     }
   });
   assert.equal(ownAcceptRes.status, 403);
@@ -172,9 +212,8 @@ test('Fish Fight API - Full Match Flow (Create, Accept, Inventory, Lock, Battle 
   const acceptRes = await dispatch(router, {
     method: 'POST',
     url: `/api/v1/fishfight/challenges/${token}/accept`,
-    body: {
-      accepterPublicId: p2.publicPlayerId
-    }
+    headers: p2Auth,
+    body: {}
   });
   assert.equal(acceptRes.status, 200);
   assert.equal(acceptRes.json.success, true);
@@ -203,12 +242,20 @@ test('Fish Fight API - Full Match Flow (Create, Accept, Inventory, Lock, Battle 
   assert.ok(angler);
   assert.equal(angler.availableQuantity, 3);
 
+  // Unauthenticated lock must fail
+  const unauthLock = await dispatch(router, {
+    method: 'POST',
+    url: `/api/v1/fishfight/matches/${matchId}/lock`,
+    body: { playerPublicId: p1.publicPlayerId, teamSlots: [] }
+  });
+  assert.equal(unauthLock.status, 401);
+
   // 5. Lock Team for P1 (5 fish across 5 slots)
   const p1LockRes = await dispatch(router, {
     method: 'POST',
     url: `/api/v1/fishfight/matches/${matchId}/lock`,
+    headers: p1Auth,
     body: {
-      playerPublicId: p1.publicPlayerId,
       formation: 'vanguard_offensive',
       tactic: 'burst',
       teamSlots: [
@@ -237,8 +284,8 @@ test('Fish Fight API - Full Match Flow (Create, Accept, Inventory, Lock, Battle 
   const p2LockRes = await dispatch(router, {
     method: 'POST',
     url: `/api/v1/fishfight/matches/${matchId}/lock`,
+    headers: p2Auth,
     body: {
-      playerPublicId: p2.publicPlayerId,
       formation: 'balanced',
       tactic: 'balanced',
       teamSlots: [
@@ -307,24 +354,64 @@ test('Fish Fight API - Full Match Flow (Create, Accept, Inventory, Lock, Battle 
   assert.equal(profileRes.json.recentMatches[0].opponent.displayName, 'BobSharkKing');
 });
 
-test('Fish Fight API - AI Practice Battle (Free, Difficulty Scaled by Level, Instant Lock & Simulation)', async () => {
+test('Fish Fight API - AI Practice Battle (Auth Required, Real Inventory Enforced, Difficulty Scaled, Instant Lock & Replay)', async () => {
   const router = createTestRouter();
   const ts = Date.now();
+  const aiPlayerChannel = `UC_AI_TESTER_${ts}`;
 
   const player = await PlayerService.upsertPlayer({
-    youtubeChannelId: `UC_AI_TESTER_${ts}`,
+    youtubeChannelId: aiPlayerChannel,
     displayName: 'SoloTrainer',
     avatarUrl: ''
   });
+  await execute('UPDATE players SET balance = 5000 WHERE id = ?', [player.id]);
+  const playerAuth = await authenticateTestPlayer({ ...player, youtubeChannelId: aiPlayerChannel }, `sub_ai_${ts}`);
+
+  // 0A. Unauthenticated user cannot create an AI battle
+  const unauthAi = await dispatch(router, {
+    method: 'POST',
+    url: '/api/v1/fishfight/ai/challenge',
+    body: { playerPublicId: player.publicPlayerId, aiLevel: 5 }
+  });
+  assert.equal(unauthAi.status, 401);
+
+  // 0B. Authenticated player with < 5 usable fish receives INSUFFICIENT_FISH and NO fake inventory is created
+  const noFishAi = await dispatch(router, {
+    method: 'POST',
+    url: '/api/v1/fishfight/ai/challenge',
+    headers: playerAuth,
+    body: { aiLevel: 5 }
+  });
+  assert.equal(noFishAi.status, 400);
+  assert.equal(noFishAi.json.error, 'INSUFFICIENT_FISH');
+
+  const invCheckEmpty = await dispatch(router, {
+    method: 'GET',
+    url: `/api/v1/fishfight/players/${player.publicPlayerId}/inventory`
+  });
+  assert.equal(invCheckEmpty.json.count, 0, 'Must never create fake starter fish inventory');
+
+  // Give player real fish inventory (2x sardine, 1x perch, 1x minnow, 1x mud_carp, 1x bluegill = 6 fish)
+  const ownedFish = [
+    ['fish_common_sardine', 2],
+    ['fish_pond_perch', 1],
+    ['fish_stream_minnow', 1],
+    ['fish_mud_carp', 1],
+    ['fish_bluegill', 1]
+  ];
+  for (const [fid, qty] of ownedFish) {
+    await execute(
+      'INSERT OR REPLACE INTO player_inventory (player_id, item_id, quantity, first_found_at, last_found_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [player.id, fid, qty, ts, ts, ts]
+    );
+  }
 
   // 1. Level 5 AI Battle (Tier 1: Novice Coastal Guardian)
   const lv5Res = await dispatch(router, {
     method: 'POST',
     url: '/api/v1/fishfight/ai/challenge',
-    body: {
-      playerPublicId: player.publicPlayerId,
-      aiLevel: 5
-    }
+    headers: playerAuth,
+    body: { aiLevel: 5 }
   });
 
   assert.equal(lv5Res.status, 201);
@@ -338,10 +425,8 @@ test('Fish Fight API - AI Practice Battle (Free, Difficulty Scaled by Level, Ins
   const lv45Res = await dispatch(router, {
     method: 'POST',
     url: '/api/v1/fishfight/ai/challenge',
-    body: {
-      playerPublicId: player.publicPlayerId,
-      aiLevel: 45
-    }
+    headers: playerAuth,
+    body: { aiLevel: 45 }
   });
 
   assert.equal(lv45Res.status, 201);
@@ -357,18 +442,20 @@ test('Fish Fight API - AI Practice Battle (Free, Difficulty Scaled by Level, Ins
   });
   assert.equal(matchStatus.status, 200);
   assert.equal(matchStatus.json.p2Locked, true, 'AI must be pre-locked for instant battle');
+  assert.equal(matchStatus.json.isAiMatch, true);
+  assert.equal(matchStatus.json.stakePerPlayer, 0);
 
-  // Verify player received starter squad loan for battle
-  const invRes = await dispatch(router, {
-    method: 'GET',
-    url: `/api/v1/fishfight/players/${player.publicPlayerId}/inventory`
+  // Verify another player cannot lock or tamper with this match (even if spoofing playerPublicId)
+  const attacker = await PlayerService.upsertPlayer({
+    youtubeChannelId: `UC_ATTACKER_${ts}`,
+    displayName: 'Impersonator',
+    avatarUrl: ''
   });
-  assert.ok(invRes.json.count >= 5, 'Player should have at least 5 fish available for team');
-
-  // 4. Human player locks team -> Battle simulates IMMEDIATELY
-  const lockRes = await dispatch(router, {
+  const attackerAuth = await authenticateTestPlayer({ ...attacker, youtubeChannelId: `UC_ATTACKER_${ts}` }, `sub_atk_${ts}`);
+  const hijackRes = await dispatch(router, {
     method: 'POST',
     url: `/api/v1/fishfight/matches/${matchId}/lock`,
+    headers: attackerAuth,
     body: {
       playerPublicId: player.publicPlayerId,
       formation: 'balanced',
@@ -382,6 +469,46 @@ test('Fish Fight API - AI Practice Battle (Free, Difficulty Scaled by Level, Ins
       ]
     }
   });
+  assert.equal(hijackRes.status, 403);
+  assert.equal(hijackRes.json.error, 'NOT_MATCH_PARTICIPANT');
+
+  // Verify duplicate quantity exceeding owned count is rejected
+  const dupExceedRes = await dispatch(router, {
+    method: 'POST',
+    url: `/api/v1/fishfight/matches/${matchId}/lock`,
+    headers: playerAuth,
+    body: {
+      formation: 'balanced',
+      tactic: 'balanced',
+      teamSlots: [
+        { slotNumber: 1, itemId: 'fish_common_sardine' },
+        { slotNumber: 2, itemId: 'fish_common_sardine' },
+        { slotNumber: 3, itemId: 'fish_common_sardine' }, // only own 2!
+        { slotNumber: 4, itemId: 'fish_mud_carp' },
+        { slotNumber: 5, itemId: 'fish_bluegill' }
+      ]
+    }
+  });
+  assert.equal(dupExceedRes.status, 400);
+  assert.equal(dupExceedRes.json.error, 'INSUFFICIENT_FISH_QUANTITY');
+
+  // 4. Human player locks valid 5-fish team (including 2 owned sardines) -> Battle simulates IMMEDIATELY
+  const lockRes = await dispatch(router, {
+    method: 'POST',
+    url: `/api/v1/fishfight/matches/${matchId}/lock`,
+    headers: playerAuth,
+    body: {
+      formation: 'vanguard_offensive',
+      tactic: 'balanced',
+      teamSlots: [
+        { slotNumber: 1, itemId: 'fish_common_sardine' },
+        { slotNumber: 2, itemId: 'fish_common_sardine' },
+        { slotNumber: 3, itemId: 'fish_stream_minnow' },
+        { slotNumber: 4, itemId: 'fish_mud_carp' },
+        { slotNumber: 5, itemId: 'fish_bluegill' }
+      ]
+    }
+  });
 
   assert.equal(lockRes.status, 200);
   assert.equal(lockRes.json.status, 'completed');
@@ -389,11 +516,33 @@ test('Fish Fight API - AI Practice Battle (Free, Difficulty Scaled by Level, Ins
   assert.ok(lockRes.json.totalRounds >= 1);
   assert.ok(lockRes.json.result);
 
-  // 5. Replay contains full battle events
+  // 5. Replay contains full battle events & 5 AI fish slots
   const replayRes = await dispatch(router, {
     method: 'GET',
     url: `/api/v1/fishfight/matches/${matchId}/replay`
   });
   assert.equal(replayRes.status, 200);
   assert.ok(replayRes.json.events.length > 5);
+  assert.equal(replayRes.json.p1TeamSlots.length, 5);
+  assert.equal(replayRes.json.p2TeamSlots.length, 5);
+
+  // 6. AI battle does not change GOTI balance
+  const postPlayer = await queryOne('SELECT balance FROM players WHERE id = ?', [player.id]);
+  assert.equal(Number(postPlayer.balance), 5000);
+});
+
+test('Fish Fight Access Protection - Auth-Required HTML Gate & All 60 Fish Assets Present', () => {
+  const html = fs.readFileSync(path.join(config.publicStaticDir, 'fishfight.html'), 'utf8');
+  assert.ok(html.includes('id="view-auth-required"'), 'fishfight.html must contain auth-required screen');
+  assert.ok(!html.includes('<section id="view-home" class="ff-view active"'), 'view-home must NOT be active by default');
+  assert.ok(html.includes('id="btn-ff-login-required"'));
+
+  const appJs = fs.readFileSync(path.join(config.publicStaticDir, 'js/fishfight-app.js'), 'utf8');
+  assert.ok(!appJs.includes('ff_session_token'), 'Must not store session token in localStorage');
+  assert.ok(appJs.includes("credentials: 'same-origin'"));
+
+  const svgFiles = fs.readdirSync(path.join(config.publicStaticDir, 'assets/items')).filter(f => f.startsWith('fish_') && f.endsWith('.svg'));
+  const glbFiles = fs.readdirSync(path.join(config.publicStaticDir, 'assets/fishfight/models')).filter(f => f.startsWith('fish_') && f.endsWith('.glb'));
+  assert.equal(svgFiles.length, 60, 'All 60 fish SVG assets must exist');
+  assert.equal(glbFiles.length, 60, 'All 60 fish GLB model assets must exist');
 });

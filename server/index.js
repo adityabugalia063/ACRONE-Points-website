@@ -21,9 +21,24 @@ export const router = new Router();
 
 // 1. Global Middleware: CORS & Security Headers
 router.use((req, res, next) => {
-  const origin = req.headers.origin || '*';
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  const reqHost = req.headers?.['x-forwarded-host'] || req.headers?.host || '';
+  const origin = req.headers?.origin;
+  const allowWildcard = Array.isArray(config.corsOrigins) && config.corsOrigins.includes('*');
+
+  let isSameOrigin = false;
+  if (origin && reqHost) {
+    try {
+      isSameOrigin = new URL(origin).host === reqHost;
+    } catch (_) {}
+  }
+  const isExplicitAllowed = Boolean(origin && Array.isArray(config.corsOrigins) && config.corsOrigins.includes(origin));
+
+  if (isSameOrigin || isExplicitAllowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  } else if (allowWildcard) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
@@ -70,13 +85,15 @@ router.use((req, res, next) => {
     }
   }
 
+  const isHttps = req.headers?.['x-forwarded-proto'] === 'https' || Boolean(req.socket?.encrypted) || config.isProduction || config.isVercel;
+
   res.setCookie = (name, val, options = {}) => {
     const parts = [`${name}=${encodeURIComponent(val)}`];
     parts.push(`Path=${options.path || '/'}`);
-    if (options.maxAge) parts.push(`Max-Age=${options.maxAge}`);
+    if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
     if (options.httpOnly !== false) parts.push('HttpOnly');
     parts.push(`SameSite=${options.sameSite || 'Lax'}`);
-    if (options.secure || process.env.NODE_ENV === 'production') parts.push('Secure');
+    if (options.secure ?? isHttps) parts.push('Secure');
     res.setHeader('Set-Cookie', parts.join('; '));
   };
 
@@ -86,7 +103,7 @@ router.use((req, res, next) => {
     parts.push('Max-Age=0');
     if (options.httpOnly !== false) parts.push('HttpOnly');
     parts.push(`SameSite=${options.sameSite || 'Lax'}`);
-    if (options.secure || process.env.NODE_ENV === 'production') parts.push('Secure');
+    if (options.secure ?? isHttps) parts.push('Secure');
     res.setHeader('Set-Cookie', parts.join('; '));
   };
 
@@ -99,10 +116,20 @@ router.use((req, res, next) => {
     return next();
   }
 
-  // If already parsed by host environment
-  if (req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0) {
-    if (!req.rawBody) {
-      req.rawBody = JSON.stringify(req.body);
+  // If already parsed by host environment (including empty {} body on Vercel) or stream already ended
+  if (req.body !== undefined || req.readableEnded || typeof req.on !== 'function') {
+    if (typeof req.body === 'string') {
+      req.rawBody = req.body;
+      try {
+        req.body = req.body ? JSON.parse(req.body) : {};
+      } catch (_) {
+        req.body = {};
+      }
+    } else if (req.body === undefined || req.body === null) {
+      req.body = {};
+      req.rawBody = req.rawBody || '';
+    } else if (!req.rawBody) {
+      req.rawBody = Object.keys(req.body).length > 0 ? JSON.stringify(req.body) : '';
     }
     return next();
   }

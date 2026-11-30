@@ -36,26 +36,41 @@ loadEnv();
 
 const isProduction = process.env.NODE_ENV === 'production';
 const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+const DEFAULT_BOT_SECRET = 'acrone_dev_secret_change_in_production_998877';
+const DEFAULT_FF_SESSION_SECRET = 'ff_session_secret_change_in_prod_88223311';
+const rawSiteBaseUrl = (process.env.SITE_BASE_URL || 'http://localhost:3000').trim().replace(/\/+$/, '');
+
+function cleanCredential(val) {
+  const s = (val || '').trim();
+  if (!s) return '';
+  if (/^(your_|PASTE_YOUR|GOCSPX-your_)/i.test(s)) return '';
+  return s;
+}
 
 export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction,
   isVercel,
-  botApiSecret: process.env.BOT_API_SECRET || (isProduction ? '' : 'acrone_dev_secret_change_in_production_998877'),
+  botApiSecret: process.env.BOT_API_SECRET || (isProduction ? '' : DEFAULT_BOT_SECRET),
   adminApiSecret: process.env.ADMIN_API_SECRET || '',
   tursoDatabaseUrl: process.env.TURSO_DATABASE_URL || '',
   tursoAuthToken: process.env.TURSO_AUTH_TOKEN || '',
   dbPath: process.env.DB_PATH || path.resolve(__dirname, '../data/acrone_collection.db'),
-  siteBaseUrl: process.env.SITE_BASE_URL || 'http://localhost:3000',
+  siteBaseUrl: rawSiteBaseUrl,
   allowIndexing: process.env.ALLOW_SEARCH_INDEXING === 'true',
   corsOrigins: process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',') : ['*'],
   publicStaticDir: path.resolve(__dirname, '../public'),
-  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-  googleRedirectUri: process.env.GOOGLE_REDIRECT_URI || `${process.env.SITE_BASE_URL || 'http://localhost:3000'}/fishfight/auth/callback`,
-  fishFightSessionSecret: process.env.FISH_FIGHT_SESSION_SECRET || 'ff_session_secret_change_in_prod_88223311'
+  googleClientId: cleanCredential(process.env.GOOGLE_CLIENT_ID),
+  googleClientSecret: cleanCredential(process.env.GOOGLE_CLIENT_SECRET),
+  googleRedirectUri: (process.env.GOOGLE_REDIRECT_URI || '').trim() || `${rawSiteBaseUrl}/fishfight/auth/callback`,
+  googleRedirectUriExplicit: Boolean((process.env.GOOGLE_REDIRECT_URI || '').trim()),
+  fishFightSessionSecret: (process.env.FISH_FIGHT_SESSION_SECRET || '').trim() || (isProduction ? '' : DEFAULT_FF_SESSION_SECRET)
 };
+
+export function isGoogleOAuthConfigured() {
+  return Boolean(config.googleClientId && config.googleClientSecret && config.googleRedirectUri);
+}
 
 /**
  * Validates configuration for production deployment.
@@ -63,9 +78,15 @@ export const config = {
  */
 export function validateProductionConfig() {
   if (config.isProduction) {
-    if (!config.botApiSecret || config.botApiSecret === 'acrone_dev_secret_change_in_production_998877') {
+    if (!config.botApiSecret || config.botApiSecret === DEFAULT_BOT_SECRET) {
       throw new Error(
         'FATAL: BOT_API_SECRET is missing, empty, or using the insecure default value. Production deployment aborted.'
+      );
+    }
+
+    if (!config.fishFightSessionSecret || config.fishFightSessionSecret === DEFAULT_FF_SESSION_SECRET) {
+      throw new Error(
+        'FATAL: FISH_FIGHT_SESSION_SECRET is missing, empty, or using the insecure default value. Production deployment aborted.'
       );
     }
 

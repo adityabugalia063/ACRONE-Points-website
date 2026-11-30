@@ -14,12 +14,53 @@ export class FishFightService {
    */
   static async getPlayerCastleInfo(playerId) {
     const player = await queryOne('SELECT * FROM players WHERE id = ?', [playerId]);
-    if (!player) return { castle_level: 0, castle_image: '/assets/castles/level_0.png' };
+    if (!player) return { castle_level: 0, castle_image: '/assets/castles/water_castle_level_00.png' };
     const castleState = await WaterCastleService.buildCastleState(player);
     return {
       castle_level: castleState.castleLevel,
-      castle_image: castleState.castleImage || `/assets/castles/level_${castleState.castleLevel}.png`
+      castle_image: castleState.castleImage || `/assets/castles/water_castle_level_${String(Math.min(50, castleState.castleLevel || 0)).padStart(2, '0')}.png`
     };
+  }
+
+  /**
+   * Computes total usable fish copies owned by a player across all active combat fish species,
+   * subtracting active sales and Fish Fight inventory reservations.
+   */
+  static async getUsableFishCount(playerId) {
+    const now = Date.now();
+    const rows = await queryAll(
+      `SELECT inv.item_id, inv.quantity as owned
+       FROM player_inventory inv
+       JOIN fish_combat_config c ON inv.item_id = c.item_id
+       JOIN catalog_items cat ON inv.item_id = cat.id
+       WHERE inv.player_id = ? AND inv.quantity > 0 AND cat.active = 1`,
+      [playerId]
+    );
+    if (!rows.length) return 0;
+
+    const salesResRows = await queryAll(
+      `SELECT item_id, COALESCE(SUM(quantity), 0) as total
+       FROM sales_reservations
+       WHERE player_id = ? AND status = 'reserved' AND expires_at > ?
+       GROUP BY item_id`,
+      [playerId, now]
+    );
+    const ffResRows = await queryAll(
+      `SELECT item_id, COALESCE(SUM(quantity), 0) as total
+       FROM fish_fight_inventory_reservations
+       WHERE player_id = ? AND status = 'reserved'
+       GROUP BY item_id`,
+      [playerId]
+    );
+    const salesMap = new Map(salesResRows.map(r => [r.item_id, Number(r.total)]));
+    const ffMap = new Map(ffResRows.map(r => [r.item_id, Number(r.total)]));
+
+    let usable = 0;
+    for (const r of rows) {
+      const reserved = (salesMap.get(r.item_id) || 0) + (ffMap.get(r.item_id) || 0);
+      usable += Math.max(0, Number(r.owned) - reserved);
+    }
+    return usable;
   }
 
   /**
@@ -162,13 +203,10 @@ export class FishFightService {
       throw err;
     }
 
-    // 1. Validate minimum 5 owned fish in player inventory
-    const fishRow = await queryOne(
-      "SELECT COALESCE(SUM(quantity), 0) as total FROM player_inventory WHERE player_id = ? AND item_id LIKE 'fish_%' AND quantity > 0",
-      [accepter.id]
-    );
-    if (!fishRow || Number(fishRow.total) < 5) {
-      const err = new Error('You need at least 5 fish in your collection to accept a 5v5 Fish Fight challenge');
+    // 1. Validate minimum 5 usable fish in player inventory
+    const usableFishCount = await FishFightService.getUsableFishCount(accepter.id);
+    if (usableFishCount < 5) {
+      const err = new Error(`You need at least 5 usable fish in your collection to accept a 5v5 Fish Fight challenge (currently have ${usableFishCount} available)`);
       err.code = 'INSUFFICIENT_FISH';
       throw err;
     }
@@ -342,27 +380,15 @@ export class FishFightService {
 
     const aiAura = calculateCastleAura(aiLevel);
 
-    // Loan starter squad to player if they have fewer than 5 fish in inventory
-    const ownedCountRow = await queryOne(
-      'SELECT COUNT(*) as count FROM player_inventory WHERE player_id = ? AND quantity > 0',
-      [player.id]
-    );
-    if ((ownedCountRow?.count || 0) < 5) {
-      const starterFish = [
-        'fish_common_sardine',
-        'fish_pond_perch',
-        'fish_stream_minnow',
-        'fish_mud_carp',
-        'fish_bluegill'
-      ];
-      for (const sf of starterFish) {
-        await execute(
-          `INSERT OR IGNORE INTO player_inventory (
-            player_id, item_id, quantity, first_found_at, last_found_at, updated_at
-          ) VALUES (?, ?, 2, ?, ?, ?)`,
-          [player.id, sf, now, now, now]
-        );
-      }
+    // Require player to genuinely own at least 5 usable fish (never create fake inventory)
+    const usableFishCount = await FishFightService.getUsableFishCount(player.id);
+    if (usableFishCount < 5) {
+      const err = new Error(
+        `You need at least 5 usable fish in your collection to enter AI Fish Fight (you currently have ${usableFishCount} available). Catch more fish in YouTube stream chat first!`
+      );
+      err.code = 'INSUFFICIENT_FISH';
+      err.available = usableFishCount;
+      throw err;
     }
 
     const matchId = `ffm_ai_${crypto.randomUUID()}`;
@@ -481,7 +507,15 @@ export class FishFightService {
     const isP1 = match.player1_id === playerId;
     const isP2 = match.player2_id === playerId;
     if (!isP1 && !isP2) {
-      throw new Error('Player is not a participant in this match');
+      const err = new Error('Player is not a participant in this match');
+      err.code = 'NOT_MATCH_PARTICIPANT';
+      throw err;
+    }
+
+    if ((isP1 && match.p1_locked === 1) || (isP2 && match.p2_locked === 1)) {
+      const err = new Error('Your team lineup is already locked for this match');
+      err.code = 'ALREADY_LOCKED';
+      throw err;
     }
 
     // Check preparation timeout
@@ -607,8 +641,28 @@ export class FishFightService {
 
       const updatedMatch = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
 
-      // 6. If both players locked, run deterministic simulation!
+      // 6. If both players locked, verify non-AI opponent inventory ownership & run deterministic simulation!
       if (updatedMatch.p1_locked === 1 && updatedMatch.p2_locked === 1) {
+        const oppId = isP1 ? updatedMatch.player2_id : updatedMatch.player1_id;
+        const oppPlayer = await queryOne('SELECT youtube_channel_id FROM players WHERE id = ?', [oppId]);
+        const oppIsAi = Boolean(updatedMatch.id.startsWith('ffm_ai_') || oppPlayer?.youtube_channel_id?.startsWith('AI_GUARDIAN_'));
+        if (!oppIsAi) {
+          const oppSlots = await queryAll(
+            'SELECT item_id, COUNT(*) as needed FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ? GROUP BY item_id',
+            [matchId, oppId]
+          );
+          for (const slot of oppSlots) {
+            const oppInv = await queryOne(
+              'SELECT quantity FROM player_inventory WHERE player_id = ? AND item_id = ?',
+              [oppId, slot.item_id]
+            );
+            if (!oppInv || Number(oppInv.quantity) < Number(slot.needed)) {
+              const err = new Error('Opponent no longer holds sufficient fish inventory for this match');
+              err.code = 'OPPONENT_INSUFFICIENT_FISH';
+              throw err;
+            }
+          }
+        }
         return await FishFightService.executeMatchSimulation(updatedMatch);
       }
 
@@ -634,18 +688,20 @@ export class FishFightService {
 
     // Fetch team slots for both players
     const p1Slots = await queryAll(
-      `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json
+      `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json, cat.name as fish_name
        FROM fish_fight_team_slots s
        JOIN fish_combat_config c ON s.item_id = c.item_id
+       LEFT JOIN catalog_items cat ON s.item_id = cat.id
        WHERE s.match_id = ? AND s.player_id = ?
        ORDER BY s.slot_number ASC`,
       [matchId, match.player1_id]
     );
 
     const p2Slots = await queryAll(
-      `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json
+      `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json, cat.name as fish_name
        FROM fish_fight_team_slots s
        JOIN fish_combat_config c ON s.item_id = c.item_id
+       LEFT JOIN catalog_items cat ON s.item_id = cat.id
        WHERE s.match_id = ? AND s.player_id = ?
        ORDER BY s.slot_number ASC`,
       [matchId, match.player2_id]
@@ -665,7 +721,7 @@ export class FishFightService {
         return {
           slotNumber: s.slot_number,
           itemId: s.item_id,
-          name: s.ability_name ? s.item_id.replace(/^fish_/, '').replace(/_/g, ' ') : s.item_id,
+          name: s.fish_name || (s.ability_name ? s.item_id.replace(/^fish_/, '').replace(/_/g, ' ') : s.item_id),
           hp: s.max_hp,
           attack: s.attack,
           defence: s.defence,
@@ -878,12 +934,17 @@ export class FishFightService {
     }));
 
     const slots = await queryAll(
-      'SELECT * FROM fish_fight_team_slots WHERE match_id = ? ORDER BY slot_number ASC',
+      `SELECT s.*, cat.name as fish_name
+       FROM fish_fight_team_slots s
+       LEFT JOIN catalog_items cat ON s.item_id = cat.id
+       WHERE s.match_id = ?
+       ORDER BY s.slot_number ASC`,
       [matchId]
     );
     const p1TeamSlots = slots.filter(s => s.player_id === match.player1_id).map(s => ({
       slotNumber: s.slot_number,
       itemId: s.item_id,
+      name: s.fish_name || s.item_id,
       row: s.row,
       maxHp: s.max_hp,
       currentHp: s.current_hp,
@@ -894,6 +955,7 @@ export class FishFightService {
     const p2TeamSlots = slots.filter(s => s.player_id === match.player2_id).map(s => ({
       slotNumber: s.slot_number,
       itemId: s.item_id,
+      name: s.fish_name || s.item_id,
       row: s.row,
       maxHp: s.max_hp,
       currentHp: s.current_hp,

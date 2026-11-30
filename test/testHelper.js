@@ -38,10 +38,25 @@ export async function dispatch(router, { method = 'GET', url = '/', headers = {}
     const rawBody = body ? (typeof body === 'string' ? body : JSON.stringify(body)) : '';
     const parsedBody = body ? (typeof body === 'string' ? JSON.parse(body) : body) : {};
 
+    // Parse cookies from request header to mirror server/index.js middleware
+    const cookies = {};
+    const cookieHeader = headers?.cookie || headers?.Cookie;
+    if (cookieHeader) {
+      for (const pair of cookieHeader.split(';')) {
+        const idx = pair.indexOf('=');
+        if (idx > 0) {
+          const k = pair.substring(0, idx).trim();
+          const v = pair.substring(idx + 1).trim();
+          try { cookies[k] = decodeURIComponent(v); } catch (_) { cookies[k] = v; }
+        }
+      }
+    }
+
     const req = {
       method: method.toUpperCase(),
       url,
       headers: { ...headers },
+      cookies,
       rawBody,
       body: parsedBody
     };
@@ -51,6 +66,20 @@ export async function dispatch(router, { method = 'GET', url = '/', headers = {}
       headers: {},
       body: '',
       setHeader(name, val) { this.headers[name.toLowerCase()] = val; },
+      setCookie(name, val, options = {}) {
+        const parts = [`${name}=${encodeURIComponent(val)}`, `Path=${options.path || '/'}`];
+        if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
+        if (options.httpOnly !== false) parts.push('HttpOnly');
+        parts.push(`SameSite=${options.sameSite || 'Lax'}`);
+        if (options.secure) parts.push('Secure');
+        this.headers['set-cookie'] = parts.join('; ');
+      },
+      clearCookie(name, options = {}) {
+        const parts = [`${name}=`, `Path=${options.path || '/'}`, 'Max-Age=0'];
+        if (options.httpOnly !== false) parts.push('HttpOnly');
+        parts.push(`SameSite=${options.sameSite || 'Lax'}`);
+        this.headers['set-cookie'] = parts.join('; ');
+      },
       writeHead(code, h = {}) {
         this.statusCode = code;
         for (const [k, v] of Object.entries(h)) {

@@ -214,8 +214,10 @@ export class FishFightArena3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.container.innerHTML = '';
-    this.container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.id = 'ff-three-canvas';
+    this.renderer.domElement.style.display = 'block';
+    this.container.querySelectorAll('canvas').forEach(c => c.remove());
+    this.container.prepend(this.renderer.domElement);
 
     this.clock = new THREE.Clock();
 
@@ -274,6 +276,7 @@ export class FishFightArena3D {
     if (!this.container || !this.renderer || !this.camera) return;
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
+    if (!width || !height) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
@@ -485,6 +488,7 @@ export class FishFightArena3D {
       case 'special_ability':
         await this.animateSpecial(event.payload);
         break;
+      case 'combo_activation':
       case 'combo_ability':
         await this.animateCombo(event.payload);
         break;
@@ -524,22 +528,25 @@ export class FishFightArena3D {
     attacker.group.rotation.z = (attacker.team === 1 ? 0.38 : -0.38);
     await this.tweenPosition(attacker.group, windupPos, strikePos, Math.max(40, 140 / this.speedMultiplier));
 
-    // 3. Impact Juice
-    this.sound.playHit(payload.isCrit);
-    this.triggerCameraShake(payload.isCrit ? 0.45 : 0.22);
-    if (payload.isCrit) this.triggerPunchZoom(1.16);
+    const dmg = payload.damageDealt ?? payload.damage ?? 0;
+    const isCrit = Boolean(payload.isCrit);
+
+    // Impact Juice
+    this.sound.playHit(isCrit);
+    this.triggerCameraShake(isCrit ? 0.45 : 0.22);
+    if (isCrit) this.triggerPunchZoom(1.16);
 
     // Shockwave ring & splash particles
-    this.spawnShockwave(target.group.position, payload.isCrit ? 0xf43f5e : 0x38bdf8, payload.isCrit ? 3.8 : 2.5);
-    this.spawnImpactParticles(target.group.position, payload.isCrit ? 0xf43f5e : 0x38bdf8, payload.isCrit ? 26 : 14);
+    this.spawnShockwave(target.group.position, isCrit ? 0xf43f5e : 0x38bdf8, isCrit ? 3.8 : 2.5);
+    this.spawnImpactParticles(target.group.position, isCrit ? 0xf43f5e : 0x38bdf8, isCrit ? 26 : 14);
 
     // Flash target material and apply physical knockback recoil
-    this.flashEntity(target, payload.isCrit);
-    this.knockbackEntity(target, attackDir, payload.isCrit);
+    this.flashEntity(target, isCrit);
+    this.knockbackEntity(target, attackDir, isCrit);
 
     // Apply damage & pop-in floating combat number
-    this.applyDamageToEntity(target, payload.damage, payload.targetRemainingHp);
-    this.spawnFloatingDamage(target.group.position, payload.damage, payload.isCrit);
+    this.applyDamageToEntity(target, dmg, payload.targetRemainingHp);
+    this.spawnFloatingDamage(target.group.position, dmg, isCrit);
 
     // 4. Return gracefully to initial position
     attacker.group.rotation.z = 0;
@@ -559,26 +566,39 @@ export class FishFightArena3D {
     await new Promise(r => setTimeout(r, Math.max(40, 240 / this.speedMultiplier)));
     actor.group.scale.copy(origScale);
 
-    if (payload.targetBattleId) {
-      const target = this.entities.get(payload.targetBattleId);
-      if (target) {
-        // High-speed energy projectile with impact
-        await this.spawnEnergyProjectile(actor.group.position, target.group.position, 0x38bdf8);
-        this.sound.playHit(true);
-        this.triggerCameraShake(0.35);
-        this.triggerPunchZoom(1.12);
+    const effects = Array.isArray(payload.effects) && payload.effects.length > 0
+      ? payload.effects
+      : (payload.targetBattleId ? [{ target: payload.targetBattleId, type: 'damage', damageDealt: payload.damage, targetRemainingHp: payload.targetRemainingHp }] : []);
 
-        this.spawnShockwave(target.group.position, 0x06b6d4, 3.2);
-        this.spawnImpactParticles(target.group.position, 0x06b6d4, 22);
-        this.flashEntity(target, true);
+    for (const eff of effects) {
+      const target = this.entities.get(eff.target || eff.targetBattleId);
+      if (!target) continue;
 
-        const attackDir = target.group.position.clone().sub(actor.group.position).normalize();
-        this.knockbackEntity(target, attackDir, true);
-
-        if (payload.damage > 0) {
-          this.applyDamageToEntity(target, payload.damage, payload.targetRemainingHp);
-          this.spawnFloatingDamage(target.group.position, payload.damage, true);
+      if (eff.type === 'heal' || eff.type === 'shield') {
+        if (eff.remainingHp !== undefined) {
+          this.applyDamageToEntity(target, 0, eff.remainingHp);
         }
+        this.spawnShockwave(target.group.position, eff.type === 'heal' ? 0x10b981 : 0x38bdf8, 2.4);
+        this.spawnFloatingHeal(target.group.position, eff.amount || 0, eff.type === 'shield');
+        continue;
+      }
+
+      await this.spawnEnergyProjectile(actor.group.position, target.group.position, 0x38bdf8);
+      this.sound.playHit(true);
+      this.triggerCameraShake(0.35);
+      this.triggerPunchZoom(1.12);
+
+      this.spawnShockwave(target.group.position, 0x06b6d4, 3.2);
+      this.spawnImpactParticles(target.group.position, 0x06b6d4, 22);
+      this.flashEntity(target, true);
+
+      const attackDir = target.group.position.clone().sub(actor.group.position).normalize();
+      this.knockbackEntity(target, attackDir, true);
+
+      const dmg = eff.damageDealt ?? eff.damage ?? 0;
+      if (dmg > 0) {
+        this.applyDamageToEntity(target, dmg, eff.targetRemainingHp);
+        this.spawnFloatingDamage(target.group.position, dmg, true);
       }
     }
   }
@@ -595,9 +615,25 @@ export class FishFightArena3D {
       setTimeout(() => { if (this.causticLight) this.causticLight.intensity = origIntensity; }, 320);
     }
 
-    if (payload.targetBattleId) {
-      const target = this.entities.get(payload.targetBattleId);
-      if (target && payload.damage > 0) {
+    const effects = Array.isArray(payload.effects) && payload.effects.length > 0
+      ? payload.effects
+      : (payload.targetBattleId ? [{ target: payload.targetBattleId, type: 'damage', damageDealt: payload.damage, targetRemainingHp: payload.targetRemainingHp }] : []);
+
+    for (const eff of effects) {
+      const target = this.entities.get(eff.target || eff.targetBattleId);
+      if (!target) continue;
+
+      if (eff.type === 'heal' || eff.type === 'shield') {
+        if (eff.remainingHp !== undefined) {
+          this.applyDamageToEntity(target, 0, eff.remainingHp);
+        }
+        this.spawnShockwave(target.group.position, 0x10b981, 3.0);
+        this.spawnFloatingHeal(target.group.position, eff.amount || 0, eff.type === 'shield');
+        continue;
+      }
+
+      const dmg = eff.damageDealt ?? eff.damage ?? 0;
+      if (dmg > 0) {
         this.spawnShockwave(target.group.position, 0xfacc15, 4.5);
         this.spawnImpactParticles(target.group.position, 0xfacc15, 32);
         this.flashEntity(target, true);
@@ -605,8 +641,8 @@ export class FishFightArena3D {
         const attackDir = new THREE.Vector3(target.team === 1 ? 1 : -1, 0, 0);
         this.knockbackEntity(target, attackDir, true);
 
-        this.applyDamageToEntity(target, payload.damage, payload.targetRemainingHp);
-        this.spawnFloatingDamage(target.group.position, payload.damage, true);
+        this.applyDamageToEntity(target, dmg, eff.targetRemainingHp);
+        this.spawnFloatingDamage(target.group.position, dmg, true);
       }
     }
   }
@@ -829,8 +865,11 @@ export class FishFightArena3D {
   }
 
   async animateVictory(payload) {
-    const winner = payload.winner;
-    const winningTeam = winner === 'player1' ? 1 : (winner === 'player2' ? 2 : 0);
+    const result = payload?.result || '';
+    const winner = payload?.winner || '';
+    const winningTeam = (result === 'p1_win' || winner === 'player1')
+      ? 1
+      : ((result === 'p2_win' || winner === 'player2') ? 2 : 0);
 
     for (const [id, entity] of this.entities) {
       if (entity.team === winningTeam && entity.isAlive) {
@@ -839,6 +878,46 @@ export class FishFightArena3D {
       }
     }
     await new Promise(r => setTimeout(r, Math.max(100, 1000 / this.speedMultiplier)));
+  }
+
+  spawnFloatingHeal(worldPos, amount, isShield = false) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+
+    const text = isShield ? `🛡️ +${amount}` : `+${amount} HP`;
+    ctx.font = '800 42px Rajdhani, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#020617';
+    ctx.strokeText(text, 128, 64);
+    ctx.fillStyle = isShield ? '#38bdf8' : '#10b981';
+    ctx.fillText(text, 128, 64);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(spriteMat);
+    sprite.scale.set(2.0, 1.0, 1);
+    sprite.position.set(worldPos.x, worldPos.y + 1.8, worldPos.z);
+    this.scene.add(sprite);
+
+    const startTime = performance.now();
+    const duration = 750 / this.speedMultiplier;
+    const tick = () => {
+      const progress = Math.min(1, (performance.now() - startTime) / duration);
+      sprite.position.y = worldPos.y + 1.8 + progress * 1.5;
+      spriteMat.opacity = Math.max(0, 1 - progress);
+      if (progress < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        this.scene.remove(sprite);
+        texture.dispose();
+        spriteMat.dispose();
+      }
+    };
+    tick();
   }
 
   triggerCameraShake(intensity = 0.25) {

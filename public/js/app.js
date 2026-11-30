@@ -107,12 +107,18 @@ async function checkAuthSession() {
       if (data.authenticated) {
         state.currentUser = data;
         renderHeaderAuth();
+        const ffTabBtn = document.querySelector('#category-tabs .tab-btn[data-tab="fishfight"]');
+        if (ffTabBtn) ffTabBtn.textContent = '⚔️ Fish Fight';
+        if (state.activeTab === 'fishfight' && state.publicPlayerId) {
+          loadFishFightSection(state.publicPlayerId);
+        }
         return;
       }
     }
     state.currentUser = null;
     renderHeaderAuth();
   } catch (err) {
+    console.error('[GOTI Auth] Failed to restore session:', err);
     state.currentUser = null;
     renderHeaderAuth();
   }
@@ -208,18 +214,44 @@ function closeUserMenu() {
   if (menu) menu.style.display = 'none';
 }
 
-async function startGoogleLogin() {
+let _googleLoginInFlight = false;
+
+async function startGoogleLogin(customReturnUrl = null) {
+  if (_googleLoginInFlight) return;
+  _googleLoginInFlight = true;
+
+  const loginBtn = document.getElementById('btn-google-login');
+  const origHtml = loginBtn ? loginBtn.innerHTML : null;
+  if (loginBtn) {
+    loginBtn.disabled = true;
+    loginBtn.innerHTML = '<span>Signing in with Google...</span>';
+  }
+
   try {
-    const returnUrl = window.location.pathname + window.location.search;
-    const res = await fetch(`/api/v1/auth/google/url?return_url=${encodeURIComponent(returnUrl)}`);
-    const data = await res.json();
-    if (data.url) {
-      window.location.href = data.url;
-    } else {
-      showToast('Login Error', 'Failed to generate Google login URL', '#EF4444');
+    const returnUrl = (typeof customReturnUrl === 'string' && customReturnUrl.trim())
+      ? customReturnUrl.trim()
+      : (window.location.pathname + window.location.search);
+
+    const res = await fetch(`/api/v1/auth/google/url?return_url=${encodeURIComponent(returnUrl)}`, {
+      credentials: 'same-origin'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) {
+      const msg = data.message || `Server returned ${res.status} while starting Google Sign-In.`;
+      console.error('[GOTI Auth] Login URL request failed:', res.status, data);
+      showToast('Google Sign-In Error', msg, '#EF4444');
+      return;
     }
+    window.location.href = data.url;
   } catch (err) {
-    showToast('Login Error', err.message, '#EF4444');
+    console.error('[GOTI Auth] Google Sign-In failed:', err);
+    showToast('Google Sign-In Error', err.message || 'Network error starting Google Sign-In', '#EF4444');
+  } finally {
+    _googleLoginInFlight = false;
+    if (loginBtn && origHtml) {
+      loginBtn.disabled = false;
+      loginBtn.innerHTML = origHtml;
+    }
   }
 }
 
@@ -229,8 +261,14 @@ async function logoutGoti() {
     await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
     state.currentUser = null;
     renderHeaderAuth();
+    const ffTabBtn = document.querySelector('#category-tabs .tab-btn[data-tab="fishfight"]');
+    if (ffTabBtn) ffTabBtn.textContent = '🔒 Fish Fight';
+    if (state.activeTab === 'fishfight' && state.publicPlayerId) {
+      loadFishFightSection(state.publicPlayerId);
+    }
     showToast('Logged Out', 'You have been safely signed out.', '#38BDF8');
   } catch (err) {
+    console.error('[GOTI Auth] Logout failed:', err);
     showToast('Logout Error', err.message, '#EF4444');
   }
 }
@@ -1068,7 +1106,7 @@ function renderHomePage() {
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
-          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+          <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
             <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>
@@ -2316,7 +2354,7 @@ function renderProfileNotFound(attemptedId) {
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
-          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+          <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
             <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>
@@ -2408,7 +2446,7 @@ function renderServerError(attemptedId, message) {
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
-          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+          <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
             <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>
@@ -2469,7 +2507,7 @@ function renderNetworkError(attemptedId, message) {
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
         <div style="display:flex;align-items:center;gap:12px;">
-          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+          <a href="/fishfight" onclick="return window.handleFishFightNav ? window.handleFishFightNav(event) : true;" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
             <span>⚔️ 3D FISH FIGHT</span>
           </a>
           <div id="header-auth-container" class="header-auth-container"></div>

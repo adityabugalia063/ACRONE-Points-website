@@ -53,12 +53,14 @@ export function calculateDamage(attackerAtk, abilityMultiplier, defenderDef, att
 export function getFormationLayout(formationId) {
   switch ((formationId || '').toLowerCase()) {
     case 'offensive':
+    case 'vanguard_offensive':
       // 3 Front, 2 Back
       return {
         frontSlots: [1, 2, 3],
         backSlots: [4, 5]
       };
     case 'defensive':
+    case 'bulwark_defensive':
       // 1 Front, 4 Back
       return {
         frontSlots: [1],

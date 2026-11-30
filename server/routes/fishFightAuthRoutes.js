@@ -1,6 +1,70 @@
 import { FishFightAuthService } from '../services/fishFightAuthService.js';
 import { queryOne, execute } from '../db/index.js';
+import { config } from '../config.js';
 import { publicRateLimiter } from '../middleware/rateLimiter.js';
+
+/**
+ * Protects state-changing cookie-authenticated requests against Cross-Site Request Forgery (CSRF).
+ */
+export function requireSameOriginCsrf(req, res, next) {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return next();
+  }
+
+  // Only enforce strict browser origin checks when cookie auth is present (or no explicit bearer header)
+  const hasExplicitAuthHeader = Boolean(req.headers?.authorization || req.headers?.['x-fishfight-session']);
+  const hasCookie = Boolean(req.cookies?.goti_session);
+  if (!hasCookie && hasExplicitAuthHeader) {
+    return next();
+  }
+
+  const fetchSite = (req.headers?.['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') {
+    return res.status(403).json({
+      error: 'CSRF_FORBIDDEN',
+      message: 'Cross-site state-changing request rejected'
+    });
+  }
+
+  const reqHost = req.headers?.['x-forwarded-host'] || req.headers?.host || '';
+  const origin = req.headers?.origin;
+  const referer = req.headers?.referer;
+
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      if (reqHost && originHost !== reqHost) {
+        return res.status(403).json({
+          error: 'CSRF_FORBIDDEN',
+          message: 'Origin mismatch on state-changing request'
+        });
+      }
+    } catch (_) {
+      return res.status(403).json({
+        error: 'CSRF_FORBIDDEN',
+        message: 'Invalid Origin header'
+      });
+    }
+  } else if (referer) {
+    try {
+      const refererHost = new URL(referer).host;
+      if (reqHost && refererHost !== reqHost) {
+        return res.status(403).json({
+          error: 'CSRF_FORBIDDEN',
+          message: 'Referer mismatch on state-changing request'
+        });
+      }
+    } catch (_) {
+      return res.status(403).json({
+        error: 'CSRF_FORBIDDEN',
+        message: 'Invalid Referer header'
+      });
+    }
+  }
+
+  return next();
+}
 
 /**
  * Resolves the authenticated GOTI player from either an HTTP Authorization header,
@@ -77,8 +141,15 @@ export function registerFishFightAuthRoutes(router) {
   // =========================================================================
   const handleAuthUrl = async (req, res) => {
     try {
-      const redirectUri = req.query.redirect_uri || undefined;
-      const returnUrl = req.query.return_url || req.query.returnUrl || '/';
+      if (!FishFightAuthService.isConfigured()) {
+        return res.status(503).json({
+          error: 'OAUTH_NOT_CONFIGURED',
+          message: 'Google Sign-In is not configured on this server. Please configure GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
+        });
+      }
+
+      const redirectUri = FishFightAuthService.resolveRedirectUri(req, req.query?.redirect_uri);
+      const returnUrl = FishFightAuthService.sanitizeReturnUrl(req.query?.return_url || req.query?.returnUrl || '/', req);
       const url = FishFightAuthService.getAuthorizationUrl(redirectUri, { returnUrl });
       return res.status(200).json({
         url,
@@ -96,6 +167,16 @@ export function registerFishFightAuthRoutes(router) {
   // 2. Shared OAuth Callback Logic (Browser GET redirect & API POST JSON)
   // =========================================================================
   const executeOAuthCallback = async (req, res, isBrowserRedirect = true) => {
+    if (!FishFightAuthService.isConfigured()) {
+      const msg = 'Google OAuth configuration is missing on the server.';
+      if (isBrowserRedirect) {
+        res.writeHead(302, { Location: `/?auth_error=OAUTH_NOT_CONFIGURED&message=${encodeURIComponent(msg)}` });
+        res.end();
+        return;
+      }
+      return res.status(503).json({ error: 'OAUTH_NOT_CONFIGURED', message: msg });
+    }
+
     let code, state, redirectUri;
     if (isBrowserRedirect) {
       code = req.query?.code;
@@ -107,7 +188,7 @@ export function registerFishFightAuthRoutes(router) {
         try {
           if (state) {
             const parsed = FishFightAuthService.verifyOAuthState(state);
-            returnUrl = parsed.returnUrl || '/';
+            returnUrl = FishFightAuthService.sanitizeReturnUrl(parsed.returnUrl || '/', req);
           }
         } catch (_) {}
         const sep = returnUrl.includes('?') ? '&' : '?';
@@ -124,10 +205,11 @@ export function registerFishFightAuthRoutes(router) {
     let returnUrl = '/';
     let statePayload = null;
     try {
-      if (state) {
-        statePayload = FishFightAuthService.verifyOAuthState(state);
-        returnUrl = statePayload?.returnUrl || '/';
+      if (!state) {
+        throw new Error('Missing OAuth state parameter');
       }
+      statePayload = FishFightAuthService.verifyOAuthState(state);
+      returnUrl = FishFightAuthService.sanitizeReturnUrl(statePayload?.returnUrl || '/', req);
     } catch (e) {
       if (isBrowserRedirect) {
         res.writeHead(302, { Location: `/?auth_error=INVALID_STATE&message=${encodeURIComponent(e.message)}` });
@@ -140,7 +222,7 @@ export function registerFishFightAuthRoutes(router) {
     if (!code) {
       if (isBrowserRedirect) {
         const sep = returnUrl.includes('?') ? '&' : '?';
-        res.writeHead(302, { Location: `${returnUrl}${sep}auth_error=MISSING_CODE&message=Authorization code required` });
+        res.writeHead(302, { Location: `${returnUrl}${sep}auth_error=MISSING_CODE&message=${encodeURIComponent('Authorization code required')}` });
         res.end();
         return;
       }
@@ -148,14 +230,23 @@ export function registerFishFightAuthRoutes(router) {
     }
 
     try {
-      // 1. Exchange code for Google tokens
-      const tokenResponse = await FishFightAuthService.exchangeCodeForTokens(code, redirectUri);
+      // 1. Exchange code for Google tokens using exact same redirect_uri from authorization
+      const effectiveRedirectUri = statePayload?.redirectUri || FishFightAuthService.resolveRedirectUri(req, redirectUri);
+      const tokenResponse = await FishFightAuthService.exchangeCodeForTokens(code, effectiveRedirectUri);
       const accessToken = tokenResponse.access_token;
+      if (!accessToken) {
+        const err = new Error('Google did not return an access token');
+        err.code = 'OAUTH_TOKEN_EXCHANGE_FAILED';
+        throw err;
+      }
 
       // 2. Fetch Google profile (sub, email, name, picture)
       const googleProfile = await FishFightAuthService.fetchGoogleUserInfo(accessToken);
       const googleSub = googleProfile.sub;
       const email = googleProfile.email;
+      if (!googleSub) {
+        throw new Error('Google account identifier (sub) missing from profile');
+      }
 
       // 3. Fetch YouTube channels owned by this account
       const channels = await FishFightAuthService.fetchUserYouTubeChannels(accessToken);
@@ -221,7 +312,6 @@ export function registerFishFightAuthRoutes(router) {
 
       return res.status(200).json({
         success: true,
-        sessionToken,
         player: {
           publicPlayerId: matchedPlayer.public_player_id,
           displayName: matchedPlayer.display_name,
@@ -342,8 +432,8 @@ export function registerFishFightAuthRoutes(router) {
     }
   };
 
-  router.post('/api/v1/auth/logout', publicRateLimiter, handleLogout);
-  router.post('/api/v1/fishfight/auth/disconnect', publicRateLimiter, requireFishFightAuth, async (req, res) => {
+  router.post('/api/v1/auth/logout', publicRateLimiter, requireSameOriginCsrf, handleLogout);
+  router.post('/api/v1/fishfight/auth/disconnect', publicRateLimiter, requireSameOriginCsrf, requireFishFightAuth, async (req, res) => {
     try {
       await FishFightAuthService.disconnectAccount(req.fishFightUser.playerId);
       if (res.clearCookie) {
@@ -359,9 +449,16 @@ export function registerFishFightAuthRoutes(router) {
   });
 
   // =========================================================================
-  // 5. Development Test Login Helper
+  // 5. Development Test Login Helper (STRICTLY DISABLED IN PRODUCTION)
   // =========================================================================
   const handleDevLogin = async (req, res) => {
+    if (config.isProduction || process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production') {
+      return res.status(404).json({
+        error: 'NOT_FOUND',
+        message: 'Development login endpoints are disabled in production.'
+      });
+    }
+
     try {
       const { username } = req.params;
       const player = await queryOne(
@@ -392,15 +489,15 @@ export function registerFishFightAuthRoutes(router) {
         });
       }
 
-      const returnUrl = req.query.return_url || req.query.returnUrl || '/';
+      const returnUrl = FishFightAuthService.sanitizeReturnUrl(req.query.return_url || req.query.returnUrl || '/', req);
       if (req.query.redirect === 'true' || req.query.redirect === '1') {
-        return res.redirect(returnUrl);
+        res.writeHead(302, { Location: returnUrl });
+        res.end();
+        return;
       }
 
       return res.status(200).json({
         success: true,
-        sessionToken,
-        loginUrl: `${returnUrl}?session=${encodeURIComponent(sessionToken)}`,
         player: {
           publicPlayerId: player.public_player_id,
           displayName: player.display_name,
