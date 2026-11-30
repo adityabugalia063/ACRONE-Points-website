@@ -44,10 +44,19 @@ class FishFightApp {
 
     this.bindGlobalEvents();
     this.initSubtabs();
+    this.initAuthRequiredView();
     await this.restoreAuthSession();
-    this.loadCodexData();
-    this.loadCombosData();
+    if (this.currentUser) {
+      this.loadCodexData();
+      this.loadCombosData();
+    }
     this.routeFromUrl();
+  }
+
+  initAuthRequiredView() {
+    document.getElementById('btn-ff-login-required')?.addEventListener('click', () => {
+      this.startGoogleOAuth(window.location.href);
+    });
   }
 
   initSubtabs() {
@@ -69,6 +78,10 @@ class FishFightApp {
   }
 
   switchSubtab(subtab) {
+    if (!this.currentUser) {
+      this.switchView('view-auth-required');
+      return;
+    }
     document.querySelectorAll('.tab-btn[data-subtab], .ff-subnav-btn[data-subtab]').forEach(b => {
       if (b.dataset.subtab === subtab) b.classList.add('active');
       else b.classList.remove('active');
@@ -660,6 +673,7 @@ class FishFightApp {
         this.sessionToken = null;
         this.currentUser = null;
         this.renderUserBadge();
+        this.switchView('view-auth-required');
       });
     } else {
       authPill.innerHTML = `<button class="ff-btn ff-btn-secondary" style="padding:4px 12px;font-size:0.8rem;" id="login-nav-btn">Login with Google</button>`;
@@ -686,7 +700,7 @@ class FishFightApp {
     const tokenFromQuery = url.searchParams.get('c');
     const matchFromQuery = url.searchParams.get('m');
 
-    // 1. Check for Challenge preview
+    // 1. Check for Challenge preview (public challenge preview is allowed for unauthenticated visitors)
     if (path.includes('/c/') || tokenFromQuery) {
       const token = tokenFromQuery || path.split('/c/')[1].replace('/', '');
       this.currentChallengeToken = token;
@@ -694,7 +708,13 @@ class FishFightApp {
       return;
     }
 
-    // 2. Check for Match Preparation or Replay
+    // 2. Without login you cannot open fish fight — only challenge preview is permitted
+    if (!this.currentUser) {
+      this.switchView('view-auth-required');
+      return;
+    }
+
+    // 3. Authenticated: Check for Match Preparation or Replay
     if (path.includes('/match/') || matchFromQuery) {
       const matchId = matchFromQuery || path.split('/match/')[1].replace('/', '');
       this.currentMatchId = matchId;
@@ -702,7 +722,7 @@ class FishFightApp {
       return;
     }
 
-    // Default view: show active challenges or prompt
+    // 4. Authenticated default: show tournament lobby
     this.switchView('view-home');
   }
 
@@ -730,6 +750,9 @@ class FishFightApp {
   }
 
   switchView(viewId) {
+    if (!this.currentUser && viewId !== 'view-preview' && viewId !== 'view-auth-required') {
+      viewId = 'view-auth-required';
+    }
     if (viewId !== 'view-arena') {
       if (screen.orientation && screen.orientation.unlock) {
         try { screen.orientation.unlock(); } catch (e) {}
