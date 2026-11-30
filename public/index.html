@@ -19,18 +19,23 @@
   <link rel="preload" href="/assets/fonts/rajdhani-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
 
   <!-- Full Stylesheet -->
-  <link rel="stylesheet" href="/css/app.css?v=4.0">
+  <link rel="stylesheet" href="/css/app.css?v=4.2">
   <link rel="icon" type="image/svg+xml" href="/assets/badges/first_catch.svg">
 
-  <!-- Immediate Route Detection in <head> for Zero-Latency Paint (<30ms LCP) -->
+  <!-- Immediate Route Detection & Parallel API Prefetch in <head> -->
   <script>
     (function() {
       try {
+        window.__EARLY_AUTH_PROMISE = fetch('/api/v1/auth/me', { credentials: 'same-origin' }).catch(function() { return null; });
         var p = window.location.pathname;
         if (p.startsWith('/u/') && p.length > 3) {
           document.documentElement.classList.add('route-profile');
           var raw = decodeURIComponent(p.split('/')[2] || '');
           window.__PREFILL_ID__ = raw;
+          if (raw) {
+            window.__EARLY_PROFILE_ID__ = raw;
+            window.__EARLY_PROFILE_PROMISE = fetch('/api/public/players/' + encodeURIComponent(raw)).catch(function() { return null; });
+          }
         } else {
           document.documentElement.classList.add('route-home');
         }
@@ -319,6 +324,6 @@
   </div>
 
   <!-- Client Application with Defer -->
-  <script src="/js/app.js?v=4.0" defer></script>
+  <script src="/js/app.js?v=4.2" defer></script>
 </body>
 </html>

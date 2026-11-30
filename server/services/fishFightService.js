@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
-import { queryOne, queryAll, execute } from '../db/index.js';
+import { queryOne, queryAll, execute, withTransaction, txnExecute, txnQueryOne } from '../db/index.js';
 import { calculateCastleAura, simulateBattle, getFormationLayout } from './fishFightCombatService.js';
-import { WaterCastleService } from './waterCastleService.js';
+import { WaterCastleService, defaultCastleImagePath } from './waterCastleService.js';
 import { PlayerService } from './playerService.js';
+import { catalogCache } from './cacheService.js';
 
 /**
  * Service managing Fish Fight challenges, team assembly, inventory reservations,
@@ -10,15 +11,60 @@ import { PlayerService } from './playerService.js';
  */
 export class FishFightService {
   /**
-   * Helper to retrieve player Water Castle snapshot.
+   * Cached map of all 60 fish combat configs + display names.
+   */
+  static async getCombatConfigMap() {
+    const cached = catalogCache.get('ff_combat_map');
+    if (cached) return cached;
+    const rows = await queryAll(
+      `SELECT c.*, cat.name as fish_name
+       FROM fish_combat_config c
+       LEFT JOIN catalog_items cat ON c.item_id = cat.id`
+    );
+    const map = new Map(rows.map(r => [r.item_id, r]));
+    catalogCache.set('ff_combat_map', map, 300000);
+    return map;
+  }
+
+  /**
+   * Cached list of active dual-fish synergy combos.
+   */
+  static async getActiveCombos() {
+    const cached = catalogCache.get('ff_active_combos');
+    if (cached) return cached;
+    const comboRows = await queryAll('SELECT * FROM fish_fight_combos WHERE active = 1 ORDER BY priority ASC');
+    const combos = comboRows.map(c => {
+      let req = [];
+      let eff = {};
+      try { req = JSON.parse(c.required_fish_json); } catch {}
+      try { eff = JSON.parse(c.effect_json); } catch {}
+      return {
+        id: c.id,
+        name: c.name,
+        requiredFish: req,
+        effect: eff,
+        activation: c.activation_condition,
+        priority: c.priority
+      };
+    });
+    catalogCache.set('ff_active_combos', combos, 300000);
+    return combos;
+  }
+
+  /**
+   * Lightweight helper to retrieve player Water Castle snapshot without fetching full history/levels.
    */
   static async getPlayerCastleInfo(playerId) {
-    const player = await queryOne('SELECT * FROM players WHERE id = ?', [playerId]);
-    if (!player) return { castle_level: 0, castle_image: '/assets/castles/water_castle_level_00.png' };
-    const castleState = await WaterCastleService.buildCastleState(player);
+    const [castleRow, levelConfigs, settings] = await Promise.all([
+      queryOne('SELECT castle_level FROM water_castles WHERE user_id = ?', [playerId]),
+      WaterCastleService.getLevelConfigs(),
+      WaterCastleService.getCastleSettings()
+    ]);
+    const lvl = Number(castleRow?.castle_level || 0);
+    const cfg = levelConfigs.find(l => l.level === lvl);
     return {
-      castle_level: castleState.castleLevel,
-      castle_image: castleState.castleImage || `/assets/castles/water_castle_level_${String(Math.min(50, castleState.castleLevel || 0)).padStart(2, '0')}.png`
+      castle_level: lvl,
+      castle_image: cfg?.castleImage || defaultCastleImagePath(lvl, settings.fallbackImage)
     };
   }
 
@@ -28,30 +74,32 @@ export class FishFightService {
    */
   static async getUsableFishCount(playerId) {
     const now = Date.now();
-    const rows = await queryAll(
-      `SELECT inv.item_id, inv.quantity as owned
-       FROM player_inventory inv
-       JOIN fish_combat_config c ON inv.item_id = c.item_id
-       JOIN catalog_items cat ON inv.item_id = cat.id
-       WHERE inv.player_id = ? AND inv.quantity > 0 AND cat.active = 1`,
-      [playerId]
-    );
+    const [rows, salesResRows, ffResRows] = await Promise.all([
+      queryAll(
+        `SELECT inv.item_id, inv.quantity as owned
+         FROM player_inventory inv
+         JOIN fish_combat_config c ON inv.item_id = c.item_id
+         JOIN catalog_items cat ON inv.item_id = cat.id
+         WHERE inv.player_id = ? AND inv.quantity > 0 AND cat.active = 1`,
+        [playerId]
+      ),
+      queryAll(
+        `SELECT item_id, COALESCE(SUM(quantity), 0) as total
+         FROM sales_reservations
+         WHERE player_id = ? AND status = 'reserved' AND expires_at > ?
+         GROUP BY item_id`,
+        [playerId, now]
+      ),
+      queryAll(
+        `SELECT item_id, COALESCE(SUM(quantity), 0) as total
+         FROM fish_fight_inventory_reservations
+         WHERE player_id = ? AND status = 'reserved'
+         GROUP BY item_id`,
+        [playerId]
+      )
+    ]);
     if (!rows.length) return 0;
 
-    const salesResRows = await queryAll(
-      `SELECT item_id, COALESCE(SUM(quantity), 0) as total
-       FROM sales_reservations
-       WHERE player_id = ? AND status = 'reserved' AND expires_at > ?
-       GROUP BY item_id`,
-      [playerId, now]
-    );
-    const ffResRows = await queryAll(
-      `SELECT item_id, COALESCE(SUM(quantity), 0) as total
-       FROM fish_fight_inventory_reservations
-       WHERE player_id = ? AND status = 'reserved'
-       GROUP BY item_id`,
-      [playerId]
-    );
     const salesMap = new Map(salesResRows.map(r => [r.item_id, Number(r.total)]));
     const ffMap = new Map(ffResRows.map(r => [r.item_id, Number(r.total)]));
 
@@ -348,40 +396,18 @@ export class FishFightService {
 
   /**
    * Creates an instantaneous, free AI battle scaled to the specified level.
-   * AI locks its team immediately upon creation.
+   * AI locks its team immediately upon creation using batched DB operations.
    */
   static async createAiMatch(playerId, requestedLevel = null) {
-    const player = await queryOne('SELECT * FROM players WHERE id = ?', [playerId]);
+    const [player, p1Castle, usableFishCount, combatMap] = await Promise.all([
+      queryOne('SELECT * FROM players WHERE id = ?', [playerId]),
+      FishFightService.getPlayerCastleInfo(playerId),
+      FishFightService.getUsableFishCount(playerId),
+      FishFightService.getCombatConfigMap()
+    ]);
+
     if (!player) throw new Error('Player not found');
 
-    const now = Date.now();
-    const p1Castle = await FishFightService.getPlayerCastleInfo(playerId);
-    const p1Aura = calculateCastleAura(p1Castle.castle_level);
-
-    // AI level: either explicitly requested or matched to player's castle level (min 1)
-    const aiLevel = requestedLevel !== null && requestedLevel !== undefined
-      ? Math.max(1, parseInt(requestedLevel, 10) || 1)
-      : Math.max(1, p1Castle.castle_level || 1);
-
-    const aiLineup = FishFightService.generateAiLineup(aiLevel);
-    const aiChannelId = `AI_GUARDIAN_LVL_${aiLevel}`;
-
-    // Ensure AI bot account exists in players table
-    let aiBot = await queryOne('SELECT * FROM players WHERE youtube_channel_id = ?', [aiChannelId]);
-    const aiCastleImage = `/assets/castles/water_castle_level_${String(Math.min(50, aiLevel)).padStart(2, '0')}.png`;
-
-    if (!aiBot) {
-      aiBot = await PlayerService.upsertPlayer({
-        youtubeChannelId: aiChannelId,
-        displayName: aiLineup.title,
-        avatarUrl: aiCastleImage
-      });
-    }
-
-    const aiAura = calculateCastleAura(aiLevel);
-
-    // Require player to genuinely own at least 5 usable fish (never create fake inventory)
-    const usableFishCount = await FishFightService.getUsableFishCount(player.id);
     if (usableFishCount < 5) {
       const err = new Error(
         `You need at least 5 usable fish in your collection to enter AI Fish Fight (you currently have ${usableFishCount} available). Catch more fish in YouTube stream chat first!`
@@ -391,72 +417,121 @@ export class FishFightService {
       throw err;
     }
 
+    const now = Date.now();
+    const p1Aura = calculateCastleAura(p1Castle.castle_level);
+
+    // AI level: either explicitly requested or matched to player's castle level (min 1)
+    const aiLevel = requestedLevel !== null && requestedLevel !== undefined
+      ? Math.max(1, parseInt(requestedLevel, 10) || 1)
+      : Math.max(1, p1Castle.castle_level || 1);
+
+    const aiLineup = FishFightService.generateAiLineup(aiLevel);
+    const aiChannelId = `AI_GUARDIAN_LVL_${aiLevel}`;
+    const aiCastleImage = `/assets/castles/water_castle_level_${String(Math.min(50, aiLevel)).padStart(2, '0')}.png`;
+
+    // Ensure AI bot account exists in players table (cached in memory per level)
+    let aiBot = catalogCache.get(`ai_bot_${aiLevel}`);
+    if (!aiBot) {
+      aiBot = await queryOne('SELECT * FROM players WHERE youtube_channel_id = ?', [aiChannelId]);
+      if (!aiBot) {
+        aiBot = await PlayerService.upsertPlayer({
+          youtubeChannelId: aiChannelId,
+          displayName: aiLineup.title,
+          avatarUrl: aiCastleImage
+        });
+      }
+      catalogCache.set(`ai_bot_${aiLevel}`, aiBot, 300000);
+    }
+
+    const aiAura = calculateCastleAura(aiLevel);
     const matchId = `ffm_ai_${crypto.randomUUID()}`;
-    const prepExpiresAt = now + 120 * 1000; // Generous 2-minute timer for free practice
+    const prepExpiresAt = now + 120 * 1000;
     const seed = Math.floor(Math.random() * 10000000) + 1;
-
-    // Create an accepted challenge record for foreign key integrity
     const challengeId = `ffc_ai_${crypto.randomUUID()}`;
-    const token = crypto.randomBytes(16).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-    await execute(
-      `INSERT INTO fish_fight_challenges (
-        id, token_hash, challenger_id, target_player_id, stake_amount, status,
-        created_at, expires_at, accepted_at, accepted_by_id
-      ) VALUES (?, ?, ?, ?, 0, 'accepted', ?, ?, ?, ?)`,
-      [challengeId, tokenHash, player.id, aiBot.id, now, prepExpiresAt, now, aiBot.id]
-    );
-
-    // Insert match with P2 (AI) ALREADY LOCKED!
-    await execute(
-      `INSERT INTO fish_fight_matches (
-        id, challenge_id, player1_id, player2_id, status,
-        p1_castle_level, p1_castle_image, p1_castle_aura,
-        p2_castle_level, p2_castle_image, p2_castle_aura,
-        p2_locked, p2_formation, p2_tactic,
-        seed, created_at, prep_expires_at
-      ) VALUES (?, ?, ?, ?, 'preparing', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-      [
-        matchId, challengeId, player.id, aiBot.id,
-        p1Castle.castle_level, p1Castle.castle_image, p1Aura,
-        aiLevel, aiCastleImage, aiAura,
-        aiLineup.formation, aiLineup.tactic,
-        seed, now, prepExpiresAt
-      ]
-    );
-
-    // Fetch combat data for AI's 5 fish
-    const combatRows = await queryAll(
-      `SELECT * FROM fish_combat_config WHERE item_id IN (${aiLineup.fishItemIds.map(() => '?').join(',')})`,
-      aiLineup.fishItemIds
-    );
-    const combatMap = new Map(combatRows.map(r => [r.item_id, r]));
+    const tokenHash = crypto.createHash('sha256').update(crypto.randomBytes(16)).digest('hex');
     const layout = getFormationLayout(aiLineup.formation);
 
-    // Insert AI team slots into fish_fight_team_slots
+    // Multi-row insert values for all 5 AI slots in ONE statement
+    const slotPlaceholders = [];
+    const slotParams = [];
     for (let i = 0; i < aiLineup.fishItemIds.length; i++) {
       const slotNum = i + 1;
       const itemId = aiLineup.fishItemIds[i];
       const combat = combatMap.get(itemId);
       const row = layout.frontSlots.includes(slotNum) ? 'front' : 'back';
+      slotPlaceholders.push('(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      slotParams.push(
+        matchId, aiBot.id, slotNum, itemId, row, slotNum,
+        combat.hp, combat.hp, combat.attack, combat.defence, combat.speed, combat.ability_id
+      );
+    }
 
-      await execute(
+    await withTransaction(async (txn) => {
+      await txnExecute(
+        txn,
+        `INSERT INTO fish_fight_challenges (
+          id, token_hash, challenger_id, target_player_id, stake_amount, status,
+          created_at, expires_at, accepted_at, accepted_by_id
+        ) VALUES (?, ?, ?, ?, 0, 'accepted', ?, ?, ?, ?)`,
+        [challengeId, tokenHash, player.id, aiBot.id, now, prepExpiresAt, now, aiBot.id]
+      );
+
+      await txnExecute(
+        txn,
+        `INSERT INTO fish_fight_matches (
+          id, challenge_id, player1_id, player2_id, status,
+          p1_castle_level, p1_castle_image, p1_castle_aura,
+          p2_castle_level, p2_castle_image, p2_castle_aura,
+          p2_locked, p2_formation, p2_tactic,
+          seed, created_at, prep_expires_at
+        ) VALUES (?, ?, ?, ?, 'preparing', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+        [
+          matchId, challengeId, player.id, aiBot.id,
+          p1Castle.castle_level, p1Castle.castle_image, p1Aura,
+          aiLevel, aiCastleImage, aiAura,
+          aiLineup.formation, aiLineup.tactic,
+          seed, now, prepExpiresAt
+        ]
+      );
+
+      await txnExecute(
+        txn,
         `INSERT INTO fish_fight_team_slots (
           match_id, player_id, slot_number, item_id, row, position_index,
           current_hp, max_hp, attack, defence, speed, ability_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          matchId, aiBot.id, slotNum, itemId, row, slotNum,
-          combat.hp, combat.hp, combat.attack, combat.defence, combat.speed, combat.ability_id
-        ]
+        ) VALUES ${slotPlaceholders.join(', ')}`,
+        slotParams
       );
-    }
+    });
 
     return {
       matchId,
       mode: 'ai_practice',
       prepSeconds: 120,
       prepExpiresAt,
+      match: {
+        matchId,
+        challengeId,
+        player1PublicId: player.public_player_id,
+        player1DisplayName: player.display_name,
+        player2PublicId: aiBot.public_player_id || aiBot.publicPlayerId,
+        player2DisplayName: aiLineup.title,
+        status: 'preparing',
+        stakePerPlayer: 0,
+        totalPool: 0,
+        winnerPayout: 0,
+        netProfit: 0,
+        isAiMatch: true,
+        p1CastleLevel: p1Castle.castle_level,
+        p1CastleImage: p1Castle.castle_image,
+        p1CastleAura: p1Aura,
+        p2CastleLevel: aiLevel,
+        p2CastleImage: aiCastleImage,
+        p2CastleAura: aiAura,
+        p1Locked: false,
+        p2Locked: true,
+        prepRemainingSeconds: 120
+      },
       aiOpponent: {
         id: aiBot.id,
         name: aiLineup.title,
@@ -526,53 +601,50 @@ export class FishFightService {
       throw err;
     }
 
-    // 1. Verify all selected fish exist in combat config
+    // 1. Verify all selected fish exist in cached combat config
     const requestedCounts = {};
     for (const id of itemIds) {
       requestedCounts[id] = (requestedCounts[id] || 0) + 1;
     }
 
     const uniqueIds = Object.keys(requestedCounts);
-    const combatRows = await queryAll(
-      `SELECT * FROM fish_combat_config WHERE item_id IN (${uniqueIds.map(() => '?').join(',')})`,
-      uniqueIds
-    );
-
-    if (combatRows.length !== uniqueIds.length) {
-      const foundSet = new Set(combatRows.map(r => r.item_id));
-      const missing = uniqueIds.filter(id => !foundSet.has(id));
-      const err = new Error(`One or more selected fish do not have combat configurations: ${missing.join(', ')}`);
+    const combatMap = await FishFightService.getCombatConfigMap();
+    const missingCombat = uniqueIds.filter(id => !combatMap.has(id));
+    if (missingCombat.length > 0) {
+      const err = new Error(`One or more selected fish do not have combat configurations: ${missingCombat.join(', ')}`);
       err.code = 'INVALID_COMBAT_FISH';
       throw err;
     }
 
-    const combatMap = new Map(combatRows.map(r => [r.item_id, r]));
+    // 2. Batch validate inventory quantity ownership minus active reservations
+    const idPlaceholders = uniqueIds.map(() => '?').join(',');
+    const [invRows, salesResRows, otherFfResRows] = await Promise.all([
+      queryAll(
+        `SELECT item_id, quantity FROM player_inventory WHERE player_id = ? AND item_id IN (${idPlaceholders})`,
+        [playerId, ...uniqueIds]
+      ),
+      queryAll(
+        `SELECT item_id, COALESCE(SUM(quantity), 0) as total FROM sales_reservations
+         WHERE player_id = ? AND item_id IN (${idPlaceholders}) AND status = 'reserved' AND expires_at > ?
+         GROUP BY item_id`,
+        [playerId, ...uniqueIds, now]
+      ),
+      queryAll(
+        `SELECT item_id, COALESCE(SUM(quantity), 0) as total FROM fish_fight_inventory_reservations
+         WHERE player_id = ? AND item_id IN (${idPlaceholders}) AND status = 'reserved' AND match_id != ?
+         GROUP BY item_id`,
+        [playerId, ...uniqueIds, matchId]
+      )
+    ]);
 
-    // 2. Validate inventory quantity ownership minus active reservations
+    const invMap = new Map(invRows.map(r => [r.item_id, Number(r.quantity || 0)]));
+    const salesResMap = new Map(salesResRows.map(r => [r.item_id, Number(r.total || 0)]));
+    const otherFfResMap = new Map(otherFfResRows.map(r => [r.item_id, Number(r.total || 0)]));
+
     for (const itemId of uniqueIds) {
       const needed = requestedCounts[itemId];
-
-      const invRow = await queryOne(
-        'SELECT quantity FROM player_inventory WHERE player_id = ? AND item_id = ?',
-        [playerId, itemId]
-      );
-      const owned = invRow ? invRow.quantity : 0;
-
-      // Sales reservations
-      const salesRes = await queryOne(
-        `SELECT COALESCE(SUM(quantity), 0) as total FROM sales_reservations
-         WHERE player_id = ? AND item_id = ? AND status = 'reserved' AND expires_at > ?`,
-        [playerId, itemId, now]
-      );
-
-      // Other matches active reservations
-      const otherFfRes = await queryOne(
-        `SELECT COALESCE(SUM(quantity), 0) as total FROM fish_fight_inventory_reservations
-         WHERE player_id = ? AND item_id = ? AND status = 'reserved' AND match_id != ?`,
-        [playerId, itemId, matchId]
-      );
-
-      const reservedCount = Number(salesRes?.total || 0) + Number(otherFfRes?.total || 0);
+      const owned = invMap.get(itemId) || 0;
+      const reservedCount = (salesResMap.get(itemId) || 0) + (otherFfResMap.get(itemId) || 0);
       const available = owned - reservedCount;
 
       if (available < needed) {
@@ -584,87 +656,94 @@ export class FishFightService {
       }
     }
 
-    // 3. Clear any prior reservations for this player in this match and insert new ones
-    await execute(
-      'DELETE FROM fish_fight_inventory_reservations WHERE match_id = ? AND player_id = ?',
-      [matchId, playerId]
-    );
-
+    // 3 & 4 & 5. Atomically persist reservations, team slots, and match lock state
+    const layout = getFormationLayout(formation);
+    const resValuesSql = uniqueIds.map(() => "(?, ?, ?, ?, ?, 'reserved', ?)").join(', ');
+    const resParams = [];
     for (const itemId of uniqueIds) {
-      const resId = `ffres_${crypto.randomUUID()}`;
-      await execute(
-        `INSERT INTO fish_fight_inventory_reservations (
-          id, match_id, player_id, item_id, quantity, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, 'reserved', ?)`,
-        [resId, matchId, playerId, itemId, requestedCounts[itemId], now]
-      );
+      resParams.push(`ffres_${crypto.randomUUID()}`, matchId, playerId, itemId, requestedCounts[itemId], now);
     }
 
-    // 4. Save team slots snapshot
-    await execute(
-      'DELETE FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ?',
-      [matchId, playerId]
-    );
-
-    const layout = getFormationLayout(formation);
-
+    const slotValuesSql = itemIds.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+    const slotParams = [];
     for (let i = 0; i < itemIds.length; i++) {
       const slotNum = i + 1;
       const itemId = itemIds[i];
       const combat = combatMap.get(itemId);
       const row = layout.frontSlots.includes(slotNum) ? 'front' : 'back';
-
-      await execute(
-        `INSERT INTO fish_fight_team_slots (
-          match_id, player_id, slot_number, item_id, row, position_index,
-          current_hp, max_hp, attack, defence, speed, ability_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          matchId, playerId, slotNum, itemId, row, slotNum,
-          combat.hp, combat.hp, combat.attack, combat.defence, combat.speed, combat.ability_id
-        ]
+      slotParams.push(
+        matchId, playerId, slotNum, itemId, row, slotNum,
+        combat.hp, combat.hp, combat.attack, combat.defence, combat.speed, combat.ability_id
       );
     }
 
-      // 5. Update match lock state
+    const updatedMatch = await withTransaction(async (txn) => {
+      await txnExecute(txn, 'DELETE FROM fish_fight_inventory_reservations WHERE match_id = ? AND player_id = ?', [matchId, playerId]);
+      await txnExecute(
+        txn,
+        `INSERT INTO fish_fight_inventory_reservations (
+          id, match_id, player_id, item_id, quantity, status, created_at
+        ) VALUES ${resValuesSql}`,
+        resParams
+      );
+
+      await txnExecute(txn, 'DELETE FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ?', [matchId, playerId]);
+      await txnExecute(
+        txn,
+        `INSERT INTO fish_fight_team_slots (
+          match_id, player_id, slot_number, item_id, row, position_index,
+          current_hp, max_hp, attack, defence, speed, ability_id
+        ) VALUES ${slotValuesSql}`,
+        slotParams
+      );
+
       if (isP1) {
-        await execute(
+        await txnExecute(
+          txn,
           'UPDATE fish_fight_matches SET p1_locked = 1, p1_formation = ?, p1_tactic = ? WHERE id = ?',
           [formation, tactic, matchId]
         );
       } else {
-        await execute(
+        await txnExecute(
+          txn,
           'UPDATE fish_fight_matches SET p2_locked = 1, p2_formation = ?, p2_tactic = ? WHERE id = ?',
           [formation, tactic, matchId]
         );
       }
 
-      const updatedMatch = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
+      return await txnQueryOne(txn, 'SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
+    });
 
-      // 6. If both players locked, verify non-AI opponent inventory ownership & run deterministic simulation!
-      if (updatedMatch.p1_locked === 1 && updatedMatch.p2_locked === 1) {
+    // 6. If both players locked, verify non-AI opponent inventory ownership & run deterministic simulation!
+    if (updatedMatch.p1_locked === 1 && updatedMatch.p2_locked === 1) {
+      if (!updatedMatch.id.startsWith('ffm_ai_')) {
         const oppId = isP1 ? updatedMatch.player2_id : updatedMatch.player1_id;
-        const oppPlayer = await queryOne('SELECT youtube_channel_id FROM players WHERE id = ?', [oppId]);
-        const oppIsAi = Boolean(updatedMatch.id.startsWith('ffm_ai_') || oppPlayer?.youtube_channel_id?.startsWith('AI_GUARDIAN_'));
-        if (!oppIsAi) {
-          const oppSlots = await queryAll(
+        const [oppPlayer, oppSlots] = await Promise.all([
+          queryOne('SELECT youtube_channel_id FROM players WHERE id = ?', [oppId]),
+          queryAll(
             'SELECT item_id, COUNT(*) as needed FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ? GROUP BY item_id',
             [matchId, oppId]
+          )
+        ]);
+        const oppIsAi = Boolean(oppPlayer?.youtube_channel_id?.startsWith('AI_GUARDIAN_'));
+        if (!oppIsAi && oppSlots.length > 0) {
+          const oppIds = oppSlots.map(s => s.item_id);
+          const oppInvs = await queryAll(
+            `SELECT item_id, quantity FROM player_inventory WHERE player_id = ? AND item_id IN (${oppIds.map(() => '?').join(',')})`,
+            [oppId, ...oppIds]
           );
+          const oppInvMap = new Map(oppInvs.map(r => [r.item_id, Number(r.quantity || 0)]));
           for (const slot of oppSlots) {
-            const oppInv = await queryOne(
-              'SELECT quantity FROM player_inventory WHERE player_id = ? AND item_id = ?',
-              [oppId, slot.item_id]
-            );
-            if (!oppInv || Number(oppInv.quantity) < Number(slot.needed)) {
+            if ((oppInvMap.get(slot.item_id) || 0) < Number(slot.needed)) {
               const err = new Error('Opponent no longer holds sufficient fish inventory for this match');
               err.code = 'OPPONENT_INSUFFICIENT_FISH';
               throw err;
             }
           }
         }
-        return await FishFightService.executeMatchSimulation(updatedMatch);
       }
+      return await FishFightService.executeMatchSimulation(updatedMatch);
+    }
 
     return {
       matchId,
@@ -681,34 +760,30 @@ export class FishFightService {
     const matchId = match.id;
     const now = Date.now();
 
-    await execute(
-      "UPDATE fish_fight_matches SET status = 'simulating', started_at = ? WHERE id = ?",
-      [now, matchId]
-    );
-
-    // Fetch team slots for both players
-    const p1Slots = await queryAll(
-      `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json, cat.name as fish_name
-       FROM fish_fight_team_slots s
-       JOIN fish_combat_config c ON s.item_id = c.item_id
-       LEFT JOIN catalog_items cat ON s.item_id = cat.id
-       WHERE s.match_id = ? AND s.player_id = ?
-       ORDER BY s.slot_number ASC`,
-      [matchId, match.player1_id]
-    );
-
-    const p2Slots = await queryAll(
-      `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json, cat.name as fish_name
-       FROM fish_fight_team_slots s
-       JOIN fish_combat_config c ON s.item_id = c.item_id
-       LEFT JOIN catalog_items cat ON s.item_id = cat.id
-       WHERE s.match_id = ? AND s.player_id = ?
-       ORDER BY s.slot_number ASC`,
-      [matchId, match.player2_id]
-    );
-
-    const p1 = await queryOne('SELECT * FROM players WHERE id = ?', [match.player1_id]);
-    const p2 = await queryOne('SELECT * FROM players WHERE id = ?', [match.player2_id]);
+    // Fetch both teams' slots, player records, and cached active combos in parallel
+    const [p1Slots, p2Slots, p1, p2, combos] = await Promise.all([
+      queryAll(
+        `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json, cat.name as fish_name
+         FROM fish_fight_team_slots s
+         JOIN fish_combat_config c ON s.item_id = c.item_id
+         LEFT JOIN catalog_items cat ON s.item_id = cat.id
+         WHERE s.match_id = ? AND s.player_id = ?
+         ORDER BY s.slot_number ASC`,
+        [matchId, match.player1_id]
+      ),
+      queryAll(
+        `SELECT s.*, c.role, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_json, cat.name as fish_name
+         FROM fish_fight_team_slots s
+         JOIN fish_combat_config c ON s.item_id = c.item_id
+         LEFT JOIN catalog_items cat ON s.item_id = cat.id
+         WHERE s.match_id = ? AND s.player_id = ?
+         ORDER BY s.slot_number ASC`,
+        [matchId, match.player2_id]
+      ),
+      queryOne('SELECT * FROM players WHERE id = ?', [match.player1_id]),
+      queryOne('SELECT * FROM players WHERE id = ?', [match.player2_id]),
+      FishFightService.getActiveCombos()
+    ]);
 
     function formatCombatSlots(slots) {
       return slots.map(s => {
@@ -732,23 +807,6 @@ export class FishFightService {
       });
     }
 
-    // Load available active combos
-    const comboRows = await queryAll('SELECT * FROM fish_fight_combos WHERE active = 1 ORDER BY priority ASC');
-    const combos = comboRows.map(c => {
-      let req = [];
-      let eff = {};
-      try { req = JSON.parse(c.required_fish_json); } catch {}
-      try { eff = JSON.parse(c.effect_json); } catch {}
-      return {
-        id: c.id,
-        name: c.name,
-        requiredFish: req,
-        effect: eff,
-        activation: c.activation_condition,
-        priority: c.priority
-      };
-    });
-
     const simulationPayload = {
       player1: {
         id: match.player1_id,
@@ -769,38 +827,78 @@ export class FishFightService {
     };
 
     const simResult = simulateBattle(simulationPayload, combos, match.seed);
+    const p1Outcome = simResult.result === 'p1_win' ? 'win' : (simResult.result === 'p2_win' ? 'loss' : 'draw');
+    const p2Outcome = simResult.result === 'p2_win' ? 'win' : (simResult.result === 'p1_win' ? 'loss' : 'draw');
 
-    // Save all battle events
-    for (const evt of simResult.events) {
-      await execute(
-        `INSERT INTO fish_fight_battle_events (
-          match_id, round_number, sequence_order, event_type, payload_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?)`,
-        [matchId, evt.roundNumber, evt.sequenceOrder, evt.eventType, JSON.stringify(evt.payload), now]
+    // Persist battle events (chunked multi-row INSERT), match completion, reservation release, and player stats atomically
+    await withTransaction(async (txn) => {
+      const CHUNK_SIZE = 50;
+      for (let i = 0; i < simResult.events.length; i += CHUNK_SIZE) {
+        const chunk = simResult.events.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+        const params = [];
+        for (const evt of chunk) {
+          params.push(matchId, evt.roundNumber, evt.sequenceOrder, evt.eventType, JSON.stringify(evt.payload), now);
+        }
+        await txnExecute(
+          txn,
+          `INSERT INTO fish_fight_battle_events (
+            match_id, round_number, sequence_order, event_type, payload_json, created_at
+          ) VALUES ${placeholders}`,
+          params
+        );
+      }
+
+      await txnExecute(
+        txn,
+        `UPDATE fish_fight_matches SET
+          status = 'completed',
+          started_at = COALESCE(started_at, ?),
+          result = ?,
+          winner_id = ?,
+          total_rounds = ?,
+          completed_at = ?
+         WHERE id = ?`,
+        [now, simResult.result, simResult.winnerId, simResult.totalRounds, now, matchId]
       );
+
+      await txnExecute(
+        txn,
+        "UPDATE fish_fight_inventory_reservations SET status = 'released', released_at = ? WHERE match_id = ?",
+        [now, matchId]
+      );
+
+      await FishFightService.updatePlayerStats(match.player1_id, p1Outcome, txn, now);
+      await FishFightService.updatePlayerStats(match.player2_id, p2Outcome, txn, now);
+    });
+
+    const stakePerPlayer = match.stake_per_player || 0;
+    const totalPool = stakePerPlayer * 2;
+    const platformFee = Math.floor(totalPool * 0.05);
+    const winnerPayout = totalPool - platformFee;
+    const netProfit = winnerPayout - stakePerPlayer;
+    const isAiMatch = Boolean(matchId.startsWith('ffm_ai_') || p2?.youtube_channel_id?.startsWith('AI_GUARDIAN_'));
+
+    const roundMap = new Map();
+    for (const e of simResult.events) {
+      if (!roundMap.has(e.roundNumber)) roundMap.set(e.roundNumber, []);
+      roundMap.get(e.roundNumber).push(e);
     }
-
-    // Finalize match status and winner
-    await execute(
-      `UPDATE fish_fight_matches SET
-        status = 'completed',
-        result = ?,
-        winner_id = ?,
-        total_rounds = ?,
-        completed_at = ?
-       WHERE id = ?`,
-      [simResult.result, simResult.winnerId, simResult.totalRounds, now, matchId]
-    );
-
-    // Release inventory reservations
-    await execute(
-      "UPDATE fish_fight_inventory_reservations SET status = 'released', released_at = ? WHERE match_id = ?",
-      [now, matchId]
-    );
-
-    // Update player profile statistics
-    await FishFightService.updatePlayerStats(match.player1_id, simResult.result === 'p1_win' ? 'win' : (simResult.result === 'p2_win' ? 'loss' : 'draw'));
-    await FishFightService.updatePlayerStats(match.player2_id, simResult.result === 'p2_win' ? 'win' : (simResult.result === 'p1_win' ? 'loss' : 'draw'));
+    const rounds = Array.from(roundMap.entries()).map(([roundNumber, roundEvents]) => ({
+      roundNumber,
+      events: roundEvents
+    }));
+    const mapReplaySlot = (s) => ({
+      slotNumber: s.slot_number,
+      itemId: s.item_id,
+      name: s.fish_name || s.item_id,
+      row: s.row,
+      maxHp: s.max_hp,
+      currentHp: s.current_hp,
+      attack: s.attack,
+      defence: s.defence,
+      speed: s.speed
+    });
 
     return {
       matchId,
@@ -810,7 +908,49 @@ export class FishFightService {
       result: simResult.result,
       winnerId: simResult.winnerId,
       totalRounds: simResult.totalRounds,
-      eventsCount: simResult.events.length
+      eventsCount: simResult.events.length,
+      match: {
+        matchId,
+        challengeId: match.challenge_id,
+        player1Id: match.player1_id,
+        player1PublicId: p1?.public_player_id,
+        player1DisplayName: p1?.display_name,
+        player2Id: match.player2_id,
+        player2PublicId: p2?.public_player_id,
+        player2DisplayName: p2?.display_name,
+        status: 'completed',
+        result: simResult.result,
+        winnerId: simResult.winnerId,
+        stakePerPlayer,
+        totalPool,
+        platformFee,
+        winnerPayout,
+        netProfit,
+        isAiMatch,
+        p1CastleLevel: match.p1_castle_level,
+        p1CastleImage: match.p1_castle_image,
+        p1CastleAura: match.p1_castle_aura,
+        p2CastleLevel: match.p2_castle_level,
+        p2CastleImage: match.p2_castle_image,
+        p2CastleAura: match.p2_castle_aura,
+        p1Locked: true,
+        p2Locked: true,
+        prepRemainingSeconds: 0,
+        totalRounds: simResult.totalRounds,
+        createdAt: match.created_at,
+        completedAt: now
+      },
+      replay: {
+        matchId,
+        status: 'completed',
+        result: simResult.result,
+        winnerId: simResult.winnerId,
+        totalRounds: simResult.totalRounds,
+        rounds,
+        events: simResult.events,
+        p1TeamSlots: p1Slots.map(mapReplaySlot),
+        p2TeamSlots: p2Slots.map(mapReplaySlot)
+      }
     };
   }
 
@@ -857,18 +997,21 @@ export class FishFightService {
   }
 
   /**
-   * Updates player win/loss/draw/streak standing atomically.
+   * Updates player win/loss/draw/streak standing atomically (reusing txn when supplied).
    */
-  static async updatePlayerStats(playerId, outcome) {
-    const now = Date.now();
-    await execute(
+  static async updatePlayerStats(playerId, outcome, txn = null, nowTs = null) {
+    const now = nowTs || Date.now();
+    const runExec = (sql, params) => (txn ? txnExecute(txn, sql, params) : execute(sql, params));
+    const runOne = (sql, params) => (txn ? txnQueryOne(txn, sql, params) : queryOne(sql, params));
+
+    await runExec(
       `INSERT OR IGNORE INTO fish_fight_profiles (
         player_id, total_matches, wins, losses, draws, forfeits, current_streak, longest_streak, updated_at
       ) VALUES (?, 0, 0, 0, 0, 0, 0, 0, ?)`,
       [playerId, now]
     );
 
-    const profile = await queryOne('SELECT * FROM fish_fight_profiles WHERE player_id = ?', [playerId]);
+    const profile = await runOne('SELECT * FROM fish_fight_profiles WHERE player_id = ?', [playerId]);
     let wins = profile.wins;
     let losses = profile.losses;
     let draws = profile.draws;
@@ -893,7 +1036,7 @@ export class FishFightService {
 
     const totalMatches = wins + losses + draws + forfeits;
 
-    await execute(
+    await runExec(
       `UPDATE fish_fight_profiles SET
         total_matches = ?, wins = ?, losses = ?, draws = ?, forfeits = ?,
         current_streak = ?, longest_streak = ?, updated_at = ?

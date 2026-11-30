@@ -4,6 +4,7 @@ import { PlayerService } from '../services/playerService.js';
 import { WaterCastleService } from '../services/waterCastleService.js';
 import { queryOne, queryAll } from '../db/index.js';
 import { publicRateLimiter } from '../middleware/rateLimiter.js';
+import { catalogCache } from '../services/cacheService.js';
 
 export function registerFishFightRoutes(router) {
   // 1. Create a challenge (Authenticated player from verified session only)
@@ -247,9 +248,15 @@ export function registerFishFightRoutes(router) {
     }
   });
 
-  // 7. Get 60-Fish Combat Catalogue
+  // 7. Get 60-Fish Combat Catalogue (Cached in memory + CDN)
   router.get('/api/v1/fishfight/combat-catalog', publicRateLimiter, async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+      const cached = catalogCache.get('ff_combat_catalog');
+      if (cached) {
+        return res.status(200).json(cached);
+      }
+
       const rows = await queryAll(
         `SELECT c.*, cat.name, cat.rarity_id as rarity, cat.image_url
          FROM fish_combat_config c
@@ -286,18 +293,23 @@ export function registerFishFightRoutes(router) {
         };
       });
 
-      return res.status(200).json({
-        count: items.length,
-        items
-      });
+      const payload = { count: items.length, items };
+      catalogCache.set('ff_combat_catalog', payload, 300000);
+      return res.status(200).json(payload);
     } catch (err) {
       return res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
     }
   });
 
-  // 8. Get 6 Synergy Combos
+  // 8. Get 6 Synergy Combos (Cached in memory + CDN)
   router.get('/api/v1/fishfight/combos', publicRateLimiter, async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+      const cached = catalogCache.get('ff_combos_catalog');
+      if (cached) {
+        return res.status(200).json(cached);
+      }
+
       const rows = await queryAll('SELECT * FROM fish_fight_combos WHERE active = 1 ORDER BY priority ASC');
       const combos = rows.map(c => {
         let reqFish = [];
@@ -315,10 +327,9 @@ export function registerFishFightRoutes(router) {
         };
       });
 
-      return res.status(200).json({
-        count: combos.length,
-        combos
-      });
+      const payload = { count: combos.length, combos };
+      catalogCache.set('ff_combos_catalog', payload, 300000);
+      return res.status(200).json(payload);
     } catch (err) {
       return res.status(500).json({ error: 'SERVER_ERROR', message: err.message });
     }
@@ -415,34 +426,36 @@ export function registerFishFightRoutes(router) {
         return res.status(404).json({ error: 'PLAYER_NOT_FOUND', message: 'Player not found' });
       }
 
-      const rows = await queryAll(
-        `SELECT inv.item_id, inv.quantity as owned_quantity,
-                c.hp, c.attack, c.defence, c.speed, c.role, c.base_power,
-                c.ability_id, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_description, c.ability_json,
-                cat.name, cat.rarity_id as rarity
-         FROM player_inventory inv
-         JOIN fish_combat_config c ON inv.item_id = c.item_id
-         JOIN catalog_items cat ON inv.item_id = cat.id
-         WHERE inv.player_id = ? AND inv.quantity > 0 AND cat.active = 1
-         ORDER BY c.base_power DESC`,
-        [player.id]
-      );
-
-      // Check current active reservations for this player
-      const salesResRows = await queryAll(
-        `SELECT item_id, COALESCE(SUM(quantity), 0) as total
-         FROM sales_reservations
-         WHERE player_id = ? AND status = 'reserved' AND expires_at > ?
-         GROUP BY item_id`,
-        [player.id, Date.now()]
-      );
-      const ffResRows = await queryAll(
-        `SELECT item_id, COALESCE(SUM(quantity), 0) as total
-         FROM fish_fight_inventory_reservations
-         WHERE player_id = ? AND status = 'reserved'
-         GROUP BY item_id`,
-        [player.id]
-      );
+      // Load owned combat fish and active reservations in parallel
+      const now = Date.now();
+      const [rows, salesResRows, ffResRows] = await Promise.all([
+        queryAll(
+          `SELECT inv.item_id, inv.quantity as owned_quantity,
+                  c.hp, c.attack, c.defence, c.speed, c.role, c.base_power,
+                  c.ability_id, c.ability_name, c.ability_effect_type, c.ability_category, c.ability_description, c.ability_json,
+                  cat.name, cat.rarity_id as rarity
+           FROM player_inventory inv
+           JOIN fish_combat_config c ON inv.item_id = c.item_id
+           JOIN catalog_items cat ON inv.item_id = cat.id
+           WHERE inv.player_id = ? AND inv.quantity > 0 AND cat.active = 1
+           ORDER BY c.base_power DESC`,
+          [player.id]
+        ),
+        queryAll(
+          `SELECT item_id, COALESCE(SUM(quantity), 0) as total
+           FROM sales_reservations
+           WHERE player_id = ? AND status = 'reserved' AND expires_at > ?
+           GROUP BY item_id`,
+          [player.id, now]
+        ),
+        queryAll(
+          `SELECT item_id, COALESCE(SUM(quantity), 0) as total
+           FROM fish_fight_inventory_reservations
+           WHERE player_id = ? AND status = 'reserved'
+           GROUP BY item_id`,
+          [player.id]
+        )
+      ]);
 
       const salesResMap = new Map(salesResRows.map(r => [r.item_id, Number(r.total)]));
       const ffResMap = new Map(ffResRows.map(r => [r.item_id, Number(r.total)]));

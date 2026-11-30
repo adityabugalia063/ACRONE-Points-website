@@ -66,13 +66,14 @@ export async function ensureDbReady() {
         } catch (_) {}
       }
 
-      // Fast-path: Check if database tables and seed data already exist.
+      // Fast-path: Check if database tables and seed data already exist in a single round-trip.
       // Eliminates 300+ remote SQL queries on every serverless cold start.
       try {
-        const itemCheck = await client.execute('SELECT COUNT(*) as count FROM catalog_items;');
-        const combatCheck = await client.execute('SELECT COUNT(*) as count FROM fish_combat_configs;');
-        const itemCount = Number(itemCheck?.rows?.[0]?.count ?? 0);
-        const combatCount = Number(combatCheck?.rows?.[0]?.count ?? 0);
+        const check = await client.execute(
+          'SELECT (SELECT COUNT(*) FROM catalog_items) AS item_count, (SELECT COUNT(*) FROM fish_combat_config) AS combat_count;'
+        );
+        const itemCount = Number(check?.rows?.[0]?.item_count ?? 0);
+        const combatCount = Number(check?.rows?.[0]?.combat_count ?? 0);
 
         if (itemCount >= 135 && combatCount >= 60) {
           _dbReadyAt = Date.now();

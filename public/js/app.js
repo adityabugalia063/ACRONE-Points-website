@@ -97,9 +97,11 @@ async function checkAuthSession() {
     }
   } catch (_) {}
 
-  // 2. Fetch authenticated user profile
+  // 2. Fetch authenticated user profile (reuse early head prefetch if available)
   try {
-    const res = await fetch('/api/v1/auth/me', {
+    const earlyPromise = window.__EARLY_AUTH_PROMISE;
+    window.__EARLY_AUTH_PROMISE = null;
+    const res = (earlyPromise ? await earlyPromise : null) || await fetch('/api/v1/auth/me', {
       credentials: 'same-origin'
     });
     if (res.ok) {
@@ -717,8 +719,21 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     state.loadingWatchdogTimer = null;
   }
 
-  // 1. Instant Profile Cache Hit (0ms)
-  const cached = state.profileCache[cleanId.toLowerCase()];
+  // 1. Instant Profile Cache Hit (0ms) — in-memory or 30s sessionStorage cache
+  let cached = state.profileCache[cleanId.toLowerCase()];
+  if (!cached) {
+    try {
+      const rawSs = sessionStorage.getItem(`goti_profile_${cleanId.toLowerCase()}`);
+      if (rawSs) {
+        const parsedSs = JSON.parse(rawSs);
+        if (parsedSs && parsedSs.data?.player && Date.now() - (parsedSs.ts || 0) < 30000) {
+          cached = parsedSs.data;
+          state.profileCache[cleanId.toLowerCase()] = cached;
+        }
+      }
+    } catch (_) {}
+  }
+
   if (cached && cached.player) {
     state.player = cached.player;
     state.stats = cached.stats;
@@ -726,17 +741,27 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     state.recentActivity = cached.recentActivity || [];
     renderProfileShell();
     loadCurrentTab();
-    setupSse(cached.player.publicPlayerId || cleanId);
+    setTimeout(() => setupSse(cached.player.publicPlayerId || cleanId), 120);
 
-    // Silent background revalidation
-    fetch(`/api/public/players/${encodeURIComponent(cleanId)}`)
-      .then(r => r.ok ? r.json() : null)
+    // Silent background revalidation (consume early prefetch if available)
+    const earlyBg = (window.__EARLY_PROFILE_ID__ === cleanId && window.__EARLY_PROFILE_PROMISE)
+      ? window.__EARLY_PROFILE_PROMISE
+      : null;
+    if (earlyBg) {
+      window.__EARLY_PROFILE_PROMISE = null;
+      window.__EARLY_PROFILE_ID__ = null;
+    }
+    (earlyBg || fetch(`/api/public/players/${encodeURIComponent(cleanId)}`))
+      .then(r => (r && r.ok) ? r.json() : null)
       .then(fresh => {
         if (fresh && fresh.player) {
           state.profileCache[cleanId.toLowerCase()] = fresh;
           if (fresh.player.publicPlayerId) {
             state.profileCache[fresh.player.publicPlayerId.toLowerCase()] = fresh;
           }
+          try {
+            sessionStorage.setItem(`goti_profile_${cleanId.toLowerCase()}`, JSON.stringify({ ts: Date.now(), data: fresh }));
+          } catch (_) {}
           state.player = fresh.player;
           state.stats = fresh.stats;
           state.waterCastle = fresh.waterCastle || state.waterCastle;
@@ -799,7 +824,14 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
   }, 12000);
 
   try {
-    const res = await fetch(`/api/public/players/${encodeURIComponent(cleanId)}`);
+    const earlyRes = (window.__EARLY_PROFILE_ID__ === cleanId && window.__EARLY_PROFILE_PROMISE)
+      ? window.__EARLY_PROFILE_PROMISE
+      : null;
+    if (earlyRes) {
+      window.__EARLY_PROFILE_PROMISE = null;
+      window.__EARLY_PROFILE_ID__ = null;
+    }
+    const res = (earlyRes ? await earlyRes : null) || await fetch(`/api/public/players/${encodeURIComponent(cleanId)}`);
 
     if (state.loadingWatchdogTimer) {
       clearTimeout(state.loadingWatchdogTimer);
@@ -823,6 +855,9 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
     if (data.player?.publicPlayerId) {
       state.profileCache[data.player.publicPlayerId.toLowerCase()] = data;
     }
+    try {
+      sessionStorage.setItem(`goti_profile_${cleanId.toLowerCase()}`, JSON.stringify({ ts: Date.now(), data }));
+    } catch (_) {}
     state.player = data.player;
     state.stats = data.stats;
     state.waterCastle = data.waterCastle || null;
@@ -830,7 +865,7 @@ async function loadPlayerProfile(publicPlayerId, showLoading = true) {
 
     renderProfileShell();
     loadCurrentTab();
-    setupSse(data.player.publicPlayerId || cleanId);
+    setTimeout(() => setupSse(data.player.publicPlayerId || cleanId), 120);
   } catch (err) {
     if (state.loadingWatchdogTimer) {
       clearTimeout(state.loadingWatchdogTimer);
@@ -1449,7 +1484,7 @@ function renderOverviewTab() {
         return `
           <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);">
             <div style="display: flex; align-items: center; gap: 12px;">
-              <img src="${act.item.imageUrl}" style="width: 40px; height: 40px; border-radius: 6px; border: 1px solid ${act.item.rarity.color};" onerror="this.src='/assets/items/fallback_item.svg'"/>
+              <img src="${act.item.imageUrl}" loading="lazy" decoding="async" style="width: 40px; height: 40px; border-radius: 6px; border: 1px solid ${act.item.rarity.color};" onerror="this.src='/assets/items/fallback_item.svg'"/>
               <div>
                 <div style="font-weight: 700; font-size: 0.95rem; color: #F4F4F6;">${escapeHtml(act.item.name)}</div>
                 <div style="font-size: 0.75rem; color: ${act.item.rarity.color}; text-transform: uppercase;">${act.item.rarity.name} · ${act.source}</div>
@@ -1522,7 +1557,7 @@ function renderCollectionItems(collectionData, searchQuery = '') {
         return `
           <div class="${cardClass}" style="--rarity-color: ${item.rarityColor};" onclick="openItemModal('${item.id}')">
             <div class="item-art-wrap">
-              <img src="${item.imageUrl}" class="item-art-img" alt="${item.name}" loading="lazy" onerror="this.src='/assets/items/fallback_item.svg';"/>
+              <img src="${item.imageUrl}" class="item-art-img" alt="${item.name}" loading="lazy" decoding="async" onerror="this.src='/assets/items/fallback_item.svg';"/>
               ${qtyMarkup}
               ${!isDiscovered ? '<div class="lock-overlay"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></div>' : ''}
             </div>
@@ -1688,7 +1723,7 @@ function renderAchievementsTab(data) {
     return `
       <div class="${cardClass}">
         <div class="achievement-badge-wrap">
-          <img src="${ach.badgeIcon}" alt="${ach.name}" onerror="this.src='/assets/badges/fallback_badge.svg';"/>
+          <img src="${ach.badgeIcon}" alt="${ach.name}" loading="lazy" decoding="async" onerror="this.src='/assets/badges/fallback_badge.svg';"/>
         </div>
         <div class="achievement-details">
           <h4>${escapeHtml(ach.name)}</h4>

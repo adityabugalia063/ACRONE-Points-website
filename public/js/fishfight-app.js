@@ -77,11 +77,35 @@ class FishFightApp {
     this.initSubtabs();
     this.initAuthRequiredView();
     await this.restoreAuthSession();
-    if (this.currentUser) {
-      this.loadCodexData();
-      this.loadCombosData();
-    }
     this.routeFromUrl();
+    if (this.currentUser) {
+      // Load secondary lobby catalogs after initial view renders so FCP/TTI stay instant
+      const path = window.location.pathname;
+      const isDirectChallengeOrMatch = path.includes('/c/') || path.includes('/match/') || url.searchParams.has('c') || url.searchParams.has('m');
+      if (!isDirectChallengeOrMatch) {
+        setTimeout(() => {
+          this.loadCodexData();
+          this.loadCombosData();
+        }, 80);
+      }
+    }
+  }
+
+  ensureThreeLoaded() {
+    if (window.THREE) return Promise.resolve(window.THREE);
+    if (this._threePromise) return this._threePromise;
+    this._threePromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+      script.async = true;
+      script.onload = () => resolve(window.THREE);
+      script.onerror = () => {
+        this._threePromise = null;
+        reject(new Error('Failed to load 3D engine (Three.js). Check your connection.'));
+      };
+      document.head.appendChild(script);
+    });
+    return this._threePromise;
   }
 
   initAuthRequiredView() {
@@ -113,6 +137,11 @@ class FishFightApp {
     if (!this.currentUser) {
       this.switchView('view-auth-required');
       return;
+    }
+    if (subtab === 'codex' && !this.codexFishList.length) {
+      this.loadCodexData();
+    } else if (subtab === 'combos' && !this.combosList.length) {
+      this.loadCombosData();
     }
     document.querySelectorAll('.tab-btn[data-subtab], .ff-subnav-btn[data-subtab]').forEach(b => {
       if (b.dataset.subtab === subtab) b.classList.add('active');
@@ -239,7 +268,7 @@ class FishFightApp {
           <div>
             <div class="ff-codex-card-top">
               <div class="ff-codex-art-wrap">
-                <img src="${imgPath}" alt="${this.escapeHtml(fish.name)}" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
+                <img src="${imgPath}" loading="lazy" decoding="async" alt="${this.escapeHtml(fish.name)}" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
               </div>
               <div class="ff-codex-info">
                 <div class="ff-codex-badges-row">
@@ -627,6 +656,13 @@ class FishFightApp {
     this.showStatusBanner('info', '⚔️ Creating AI Battle and verifying your fish collection...');
 
     try {
+      // Prefetch inventory and Three.js in parallel with AI match creation
+      this.ensureThreeLoaded().catch(() => {});
+      const knownPubId = this.currentUser?.publicPlayerId;
+      const invPromise = knownPubId
+        ? fetch(`/api/v1/fishfight/players/${encodeURIComponent(knownPubId)}/inventory`, { credentials: 'same-origin' }).catch(() => null)
+        : Promise.resolve(null);
+
       const res = await fetch('/api/v1/fishfight/ai/challenge', {
         method: 'POST',
         credentials: 'same-origin',
@@ -664,7 +700,8 @@ class FishFightApp {
       this.clearStatusBanner();
       this.currentMatchId = data.matchId;
       this.selectedSlots = [null, null, null, null, null];
-      await this.loadMatch(data.matchId);
+      const prefetchedInvRes = await invPromise;
+      await this.loadMatch(data.matchId, data.match || null, prefetchedInvRes);
     } catch (err) {
       console.error('[FishFight] Error starting AI practice:', err);
       this.showStatusBanner('error', `<strong>Error starting AI battle:</strong> ${this.escapeHtml(err.message)}`);
@@ -681,7 +718,9 @@ class FishFightApp {
     if (authPill) authPill.innerHTML = '<span>Loading your GOTI account...</span>';
 
     try {
-      const res = await fetch('/api/v1/auth/me', {
+      const earlyPromise = window.__EARLY_FF_AUTH_PROMISE;
+      window.__EARLY_FF_AUTH_PROMISE = null;
+      const res = (earlyPromise ? await earlyPromise : null) || await fetch('/api/v1/auth/me', {
         credentials: 'same-origin'
       });
       if (res.ok) {
@@ -996,17 +1035,30 @@ class FishFightApp {
   }
 
   // View B: Lineup Preparation & Slot Selection
-  async loadMatch(matchId) {
+  async loadMatch(matchId, prefetchedMatch = null, prefetchedInvRes = null) {
     this.showStatusBanner('info', '🐟 Preparing your team & loading fish inventory...');
+    // Background prefetch Three.js while user reviews opponent and team slots
+    this.ensureThreeLoaded().catch(() => {});
+
     try {
-      const res = await fetch(`/api/v1/fishfight/matches/${matchId}`, {
-        credentials: 'same-origin'
-      });
-      const match = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        console.error('[FishFight] Failed to fetch match:', res.status, match);
-        this.showStatusBanner('error', `<strong>Match Load Error:</strong> ${this.escapeHtml(match.message || 'Could not load match')}`);
-        return;
+      const knownPubId = this.currentUser?.publicPlayerId || null;
+      let match = prefetchedMatch;
+      let invRes = prefetchedInvRes;
+
+      if (!match) {
+        const [res, fetchedInvRes] = await Promise.all([
+          fetch(`/api/v1/fishfight/matches/${matchId}`, { credentials: 'same-origin' }),
+          !invRes && knownPubId
+            ? fetch(`/api/v1/fishfight/players/${encodeURIComponent(knownPubId)}/inventory`, { credentials: 'same-origin' })
+            : Promise.resolve(invRes)
+        ]);
+        invRes = fetchedInvRes;
+        match = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          console.error('[FishFight] Failed to fetch match:', res.status, match);
+          this.showStatusBanner('error', `<strong>Match Load Error:</strong> ${this.escapeHtml(match.message || 'Could not load match')}`);
+          return;
+        }
       }
 
       if (match.status === 'completed') {
@@ -1068,15 +1120,15 @@ class FishFightApp {
         }
       }
 
-      // Load inventory
-      const pubId = this.currentUser?.publicPlayerId || match.player1PublicId;
+      // Load inventory (reuse parallel fetch if pubId was already known)
+      const pubId = knownPubId || match.player1PublicId;
       const lockBtn = document.getElementById('lock-team-btn');
       if (pubId) {
-        const invRes = await fetch(`/api/v1/fishfight/players/${encodeURIComponent(pubId)}/inventory`, {
+        const finalInvRes = (invRes && invRes.ok) ? invRes : await fetch(`/api/v1/fishfight/players/${encodeURIComponent(pubId)}/inventory`, {
           credentials: 'same-origin'
         });
-        const invData = await invRes.json().catch(() => ({}));
-        if (!invRes.ok) {
+        const invData = await finalInvRes.json().catch(() => ({}));
+        if (!finalInvRes.ok) {
           throw new Error(invData.message || 'Could not load fish inventory');
         }
         this.availableInventory = invData.inventory || [];
@@ -1217,7 +1269,7 @@ class FishFightApp {
       chip.style.opacity = available > 0 ? '1' : '0.4';
       chip.innerHTML = `
         <span class="chip-qty">${available}</span>
-        <img src="${fish.existingImagePath || '/assets/items/' + fish.itemId + '.svg'}" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
+        <img src="${fish.existingImagePath || '/assets/items/' + fish.itemId + '.svg'}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
         <div class="chip-name">${fish.name}</div>
       `;
 
@@ -1297,7 +1349,10 @@ class FishFightApp {
 
       if (data.matchStatus === 'completed' || data.status === 'completed') {
         this.clearStatusBanner();
-        this.startArenaReplay(this.currentMatchId);
+        const prefetched = (data.match && data.replay)
+          ? { matchRes: data.match, replayRes: data.replay }
+          : null;
+        this.startArenaReplay(this.currentMatchId, prefetched);
       } else {
         this.showStatusBanner('info', 'Lineup locked! Waiting for opponent to lock their team...');
         if (lockBtn) lockBtn.innerText = 'Locked! Waiting for opponent...';
@@ -1340,7 +1395,7 @@ class FishFightApp {
   }
 
   // View C: 3D Battle Arena Playback
-  async startArenaReplay(matchId) {
+  async startArenaReplay(matchId, prefetched = null) {
     if (this.prepTimerInterval) clearInterval(this.prepTimerInterval);
     if (this.opponentPoller) clearInterval(this.opponentPoller);
     this.switchView('view-arena');
@@ -1356,15 +1411,23 @@ class FishFightApp {
     }, 120);
 
     try {
-      const [matchHttp, replayHttp] = await Promise.all([
-        fetch(`/api/v1/fishfight/matches/${matchId}`, { credentials: 'same-origin' }),
-        fetch(`/api/v1/fishfight/matches/${matchId}/replay`, { credentials: 'same-origin' })
-      ]);
+      let matchRes = prefetched?.matchRes || null;
+      let replayRes = prefetched?.replayRes || null;
 
-      const matchRes = await matchHttp.json().catch(() => ({}));
-      const replayRes = await replayHttp.json().catch(() => ({}));
-      if (!matchHttp.ok || !replayHttp.ok) {
-        throw new Error(replayRes.message || matchRes.message || 'Battle replay unavailable');
+      if (matchRes && replayRes) {
+        await this.ensureThreeLoaded();
+      } else {
+        const [matchHttp, replayHttp] = await Promise.all([
+          fetch(`/api/v1/fishfight/matches/${matchId}`, { credentials: 'same-origin' }),
+          fetch(`/api/v1/fishfight/matches/${matchId}/replay`, { credentials: 'same-origin' }),
+          this.ensureThreeLoaded()
+        ]);
+
+        matchRes = await matchHttp.json().catch(() => ({}));
+        replayRes = await replayHttp.json().catch(() => ({}));
+        if (!matchHttp.ok || !replayHttp.ok) {
+          throw new Error(replayRes.message || matchRes.message || 'Battle replay unavailable');
+        }
       }
 
       this.clearStatusBanner();

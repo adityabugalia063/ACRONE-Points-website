@@ -7,7 +7,7 @@ import { sseService } from '../services/sseService.js';
 import { publicRateLimiter, botRateLimiter } from '../middleware/rateLimiter.js';
 import { verifyAdminAuth } from '../middleware/auth.js';
 import { queryAll } from '../db/index.js';
-import { profileResponseCache } from '../services/cacheService.js';
+import { catalogCache, profileResponseCache } from '../services/cacheService.js';
 
 export function registerPublicRoutes(router) {
   // 1. Public Player Profile & Overview Stats
@@ -32,11 +32,11 @@ export function registerPublicRoutes(router) {
         });
       }
 
-      // Parallelize stats, recent activity, and Water Castle state queries
+      // Parallelize stats, recent activity, and Water Castle summary (levels loaded on Water Castle tab)
       const [stats, recentActivity, waterCastle] = await Promise.all([
         PlayerService.getPlayerStats(player.id),
         PlayerService.getPlayerRecentActivity(player.id, 8),
-        WaterCastleService.buildCastleState(player)
+        WaterCastleService.buildCastleState(player, null, { includeLevels: false })
       ]);
 
       const responsePayload = {
@@ -223,21 +223,24 @@ export function registerPublicRoutes(router) {
   router.get('/api/public/catalog', publicRateLimiter, async (req, res) => {
     try {
       res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
-      const rarities = await queryAll(
-        'SELECT id, name, display_color, sort_order FROM rarities WHERE active = 1 ORDER BY sort_order ASC'
-      );
-      const items = await queryAll(
-        `SELECT ci.id, ci.category, ci.name, ci.rarity_id, ci.description, ci.image_url, ci.sort_order, ci.base_sale_value
-         FROM catalog_items ci
-         WHERE ci.active = 1
-         ORDER BY ci.sort_order ASC`
-      );
+      const cached = catalogCache.get('public_catalog_payload');
+      if (cached) {
+        return res.status(200).json(cached);
+      }
 
-      return res.status(200).json({
-        rarities,
-        itemsCount: items.length,
-        items
-      });
+      const [rarities, items] = await Promise.all([
+        queryAll('SELECT id, name, display_color, sort_order FROM rarities WHERE active = 1 ORDER BY sort_order ASC'),
+        queryAll(
+          `SELECT ci.id, ci.category, ci.name, ci.rarity_id, ci.description, ci.image_url, ci.sort_order, ci.base_sale_value
+           FROM catalog_items ci
+           WHERE ci.active = 1
+           ORDER BY ci.sort_order ASC`
+        )
+      ]);
+
+      const payload = { rarities, itemsCount: items.length, items };
+      catalogCache.set('public_catalog_payload', payload, 300000);
+      return res.status(200).json(payload);
     } catch (err) {
       return res.status(500).json({
         error: 'FETCH_CATALOG_FAILED',
@@ -351,8 +354,11 @@ export function registerPublicRoutes(router) {
   // 11. Water Castle Configured Level Tiers
   router.get('/api/public/water-castle/levels', publicRateLimiter, async (req, res) => {
     try {
-      const settings = await WaterCastleService.getCastleSettings();
-      const levels = await WaterCastleService.getLevelConfigs();
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      const [settings, levels] = await Promise.all([
+        WaterCastleService.getCastleSettings(),
+        WaterCastleService.getLevelConfigs()
+      ]);
       return res.status(200).json({
         enabled: settings.enabled,
         maxLevel: settings.maxLevel,
@@ -367,8 +373,13 @@ export function registerPublicRoutes(router) {
   // 12. Public Economy Overview & Transparent Optional Bundles
   router.get('/api/public/economy', publicRateLimiter, async (req, res) => {
     try {
-      const info = await EconomyService.getPublicEconomySummary();
       res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+      const cached = catalogCache.get('public_economy_payload');
+      if (cached) {
+        return res.status(200).json(cached);
+      }
+      const info = await EconomyService.getPublicEconomySummary();
+      catalogCache.set('public_economy_payload', info, 30000);
       return res.status(200).json(info);
     } catch (err) {
       return res.status(500).json({ error: 'FETCH_ECONOMY_FAILED', message: err.message });

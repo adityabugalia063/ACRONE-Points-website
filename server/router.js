@@ -1,4 +1,5 @@
 import url from 'node:url';
+import zlib from 'node:zlib';
 
 export class Router {
   constructor() {
@@ -46,13 +47,27 @@ export class Router {
     req.query = Object.fromEntries(parsedUrl.searchParams.entries());
     req.params = {};
 
-    // Helper: res.json (safe against double-send)
+    // Helper: res.json (safe against double-send, with automatic gzip for >= 1KB payloads)
     res.json = (data, statusCode = 200) => {
       if (res.headersSent || res.writableEnded) return;
+      const payload = JSON.stringify(data);
+      const acceptEncoding = (req.headers && req.headers['accept-encoding']) || '';
+      if (payload.length >= 1024 && /\bgzip\b/.test(acceptEncoding)) {
+        try {
+          const compressed = zlib.gzipSync(Buffer.from(payload, 'utf8'), { level: 6 });
+          res.writeHead(statusCode, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Encoding': 'gzip',
+            'Vary': 'Accept-Encoding'
+          });
+          res.end(compressed);
+          return;
+        } catch (_) {}
+      }
       res.writeHead(statusCode, {
         'Content-Type': 'application/json; charset=utf-8'
       });
-      res.end(JSON.stringify(data));
+      res.end(payload);
     };
 
     // Helper: res.status (safe against double-send)

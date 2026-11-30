@@ -12,7 +12,7 @@ import {
   txnExecute
 } from '../db/index.js';
 import { sseService } from './sseService.js';
-import { playerCache, profileResponseCache } from './cacheService.js';
+import { catalogCache, playerCache, profileResponseCache } from './cacheService.js';
 
 function createError(code, message, status = 400, extra = {}) {
   const err = new Error(message);
@@ -61,6 +61,10 @@ export function resolveCastleImageUrl(imagePath, fallbackImage = '/assets/castle
 
 export class WaterCastleService {
   static async getEconomyConfigMap(txn = null) {
+    if (!txn) {
+      const cached = catalogCache.get('wc_economy_map');
+      if (cached) return cached;
+    }
     const rows = txn
       ? await txnQueryAll(txn, 'SELECT config_key, config_value FROM economy_config;')
       : await queryAll('SELECT config_key, config_value FROM economy_config;');
@@ -68,23 +72,38 @@ export class WaterCastleService {
     for (const r of rows) {
       map[r.config_key] = r.config_value;
     }
+    if (!txn) {
+      catalogCache.set('wc_economy_map', map, 60000);
+    }
     return map;
   }
 
   static async getCastleSettings(txn = null) {
+    if (!txn) {
+      const cached = catalogCache.get('wc_settings');
+      if (cached) return cached;
+    }
     const cfg = await this.getEconomyConfigMap(txn);
     const enabled = cfg.water_castle_enabled !== 'false';
     const maxLevel = Math.max(1, parseInt(cfg.max_castle_level || '50', 10) || 50);
     const fallbackImage = cfg.fallback_castle_image || '/assets/castles/fallback_castle.svg';
-    return { enabled, maxLevel, fallbackImage };
+    const settings = { enabled, maxLevel, fallbackImage };
+    if (!txn) {
+      catalogCache.set('wc_settings', settings, 60000);
+    }
+    return settings;
   }
 
   static async getLevelConfigs(txn = null) {
+    if (!txn) {
+      const cached = catalogCache.get('wc_level_configs');
+      if (cached) return cached;
+    }
     const rows = txn
       ? await txnQueryAll(txn, 'SELECT * FROM castle_level_configs ORDER BY castle_level ASC;')
       : await queryAll('SELECT * FROM castle_level_configs ORDER BY castle_level ASC;');
     const settings = await this.getCastleSettings(txn);
-    return rows.map((r) => ({
+    const mapped = rows.map((r) => ({
       level: Number(r.castle_level),
       requiredGoti: Number(r.required_goti || 0),
       castleImage: resolveCastleImageUrl(r.castle_image, settings.fallbackImage),
@@ -93,9 +112,17 @@ export class WaterCastleService {
       description: r.description || '',
       updatedAt: r.updated_at
     }));
+    if (!txn) {
+      catalogCache.set('wc_level_configs', mapped, 60000);
+    }
+    return mapped;
   }
 
   static async ensurePlayerCastle(playerId, txn = null) {
+    if (!txn) {
+      const existing = await queryOne('SELECT * FROM water_castles WHERE user_id = ?;', [playerId]);
+      if (existing) return existing;
+    }
     const now = Date.now();
     const sql = `
       INSERT OR IGNORE INTO water_castles
@@ -110,10 +137,13 @@ export class WaterCastleService {
     return queryOne('SELECT * FROM water_castles WHERE user_id = ?;', [playerId]);
   }
 
-  static async buildCastleState(player, txn = null) {
-    const settings = await this.getCastleSettings(txn);
-    const castle = await this.ensurePlayerCastle(player.id, txn);
-    const levels = await this.getLevelConfigs(txn);
+  static async buildCastleState(player, txn = null, options = {}) {
+    const includeLevels = options.includeLevels !== false;
+    const [settings, castle, levels] = await Promise.all([
+      this.getCastleSettings(txn),
+      this.ensurePlayerCastle(player.id, txn),
+      this.getLevelConfigs(txn)
+    ]);
 
     const levelMap = new Map(levels.map((l) => [l.level, l]));
     const currentLevel = Number(castle.castle_level || 0);
@@ -176,7 +206,7 @@ export class WaterCastleService {
       totalGotiSpent: Number(castle.total_goti_spent || 0),
       upgradedAt: castle.upgraded_at || null,
       updatedAt: castle.updated_at || Date.now(),
-      levels: levels.filter((l) => l.level <= settings.maxLevel),
+      levels: includeLevels ? levels.filter((l) => l.level <= settings.maxLevel) : undefined,
       recentContributions: contribRows.map((c) => ({
         id: c.id,
         amount: Number(c.amount),
@@ -621,6 +651,7 @@ export class WaterCastleService {
       };
     });
 
+    catalogCache.clear();
     playerCache.clear();
     profileResponseCache.clear();
     return result;
@@ -658,6 +689,7 @@ export class WaterCastleService {
       return this.buildCastleState(updatedPlayer, txn);
     });
 
+    catalogCache.clear();
     playerCache.clear();
     profileResponseCache.clear();
     return res;

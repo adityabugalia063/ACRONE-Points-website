@@ -9,7 +9,7 @@ import {
 } from '../db/index.js';
 import { WaterCastleService } from './waterCastleService.js';
 import { sseService } from './sseService.js';
-import { playerCache, profileResponseCache } from './cacheService.js';
+import { catalogCache, playerCache, profileResponseCache } from './cacheService.js';
 
 function createError(code, message, status = 400) {
   const err = new Error(message);
@@ -149,6 +149,7 @@ export class EconomyService {
       await this.updateBundles(payload.bundles);
     }
 
+    catalogCache.clear();
     profileResponseCache.clear();
     return this.getAdminConfig();
   }

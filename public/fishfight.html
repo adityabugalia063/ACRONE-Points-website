@@ -6,16 +6,20 @@
   <title>GOTI Fish Fight — 5v5 3D Aquatic Tactical Battle</title>
   <meta name="description" content="Command your 5-fish armada in real-time 3D tactical battles powered by live GOTI fish stats and Water Castle Aura.">
 
-  <!-- Preload Critical Heading Font -->
+  <!-- Preload Critical Heading Font & Preconnect CDN -->
   <link rel="preload" href="/assets/fonts/rajdhani-700.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
+  <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
   <!-- Core Main Website Stylesheet + Fish Fight Custom Additions -->
-  <link rel="stylesheet" href="/css/app.css?v=4.1">
-  <link rel="stylesheet" href="/css/fishfight.css?v=4.1">
+  <link rel="stylesheet" href="/css/app.css?v=4.2">
+  <link rel="stylesheet" href="/css/fishfight.css?v=4.2">
   <link rel="icon" type="image/svg+xml" href="/assets/badges/first_catch.svg">
 
-  <!-- Three.js Library -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Early parallel auth prefetch so session restoration overlaps JS parsing -->
+  <script>
+    window.__EARLY_FF_AUTH_PROMISE = fetch('/api/v1/auth/me', { credentials: 'same-origin' }).catch(function() { return null; });
+  </script>
 </head>
 <body>
   <div id="app">
@@ -769,6 +773,6 @@
   </div>
 
   <!-- Main Fish Fight Application Script -->
-  <script type="module" src="/js/fishfight-app.js?v=4.1"></script>
+  <script type="module" src="/js/fishfight-app.js?v=4.2"></script>
 </body>
 </html>
