@@ -162,11 +162,45 @@ export class FishFightService {
       throw err;
     }
 
-    // Mark challenge as accepted
-    await execute(
-      "UPDATE fish_fight_challenges SET status = 'accepted', accepted_at = ?, accepted_by_id = ? WHERE id = ?",
+    // 1. Validate minimum 5 owned fish in player inventory
+    const fishRow = await queryOne(
+      "SELECT COALESCE(SUM(quantity), 0) as total FROM player_inventory WHERE player_id = ? AND item_id LIKE 'fish_%' AND quantity > 0",
+      [accepter.id]
+    );
+    if (!fishRow || Number(fishRow.total) < 5) {
+      const err = new Error('You need at least 5 fish in your collection to accept a 5v5 Fish Fight challenge');
+      err.code = 'INSUFFICIENT_FISH';
+      throw err;
+    }
+
+    // 2. Validate available stake balance
+    if (challenge.stake_amount > 0 && Number(accepter.balance || 0) < challenge.stake_amount) {
+      const err = new Error(`Insufficient GOTI balance. Stake required: ${challenge.stake_amount.toLocaleString()}, available: ${Number(accepter.balance || 0).toLocaleString()}`);
+      err.code = 'INSUFFICIENT_BALANCE';
+      throw err;
+    }
+
+    // 3. Validate player is not already in another active match
+    const activeMatch = await queryOne(
+      "SELECT id FROM fish_fight_matches WHERE (player1_id = ? OR player2_id = ?) AND ((status = 'preparing' AND prep_expires_at > ?) OR (status = 'fighting' AND created_at > ?))",
+      [accepter.id, accepter.id, now, now - 5 * 60 * 1000]
+    );
+    if (activeMatch) {
+      const err = new Error('You are already participating in an active Fish Fight match');
+      err.code = 'ACTIVE_MATCH_EXISTS';
+      throw err;
+    }
+
+    // 4. Atomically mark challenge as accepted (concurrency-safe: only one opponent can accept)
+    const updateRes = await execute(
+      "UPDATE fish_fight_challenges SET status = 'accepted', accepted_at = ?, accepted_by_id = ? WHERE id = ? AND status = 'pending'",
       [now, accepter.id, challenge.id]
     );
+    if (!updateRes || updateRes.rowsAffected === 0) {
+      const err = new Error('This challenge was already accepted by another player or has expired');
+      err.code = 'CHALLENGE_ALREADY_ACCEPTED';
+      throw err;
+    }
 
     // Snapshot both players' Water Castles
     const p1Castle = await FishFightService.getPlayerCastleInfo(challenge.challenger_id);

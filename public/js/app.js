@@ -35,7 +35,8 @@ const state = {
   lastSyncTimestamp: Date.now(),
   loadingWatchdogTimer: null,
   tabCache: {},
-  profileCache: {}
+  profileCache: {},
+  currentUser: null
 };
 
 // Global variables initialized safely to avoid Temporal Dead Zone (TDZ)
@@ -49,6 +50,7 @@ var processedEventIds = window.processedEventIds;
 // Initialize App
 function startApp() {
   initRouter();
+  checkAuthSession();
   window.addEventListener('popstate', handlePopState);
   document.body.addEventListener('click', handleLinkClick);
 
@@ -67,8 +69,177 @@ function startApp() {
       e.preventDefault();
       submitHomeSearch();
     }
+
+    // Close user dropdown menu when clicking outside
+    const userMenuTrigger = e.target.closest('#user-menu-trigger');
+    if (!userMenuTrigger) {
+      closeUserMenu();
+    }
   });
 }
+
+/* ==========================================================================
+   GOTI SINGLE SIGN-ON & AUTHENTICATION
+   ========================================================================== */
+
+async function checkAuthSession() {
+  // 1. Check for auth_error query parameters
+  try {
+    const url = new URL(window.location.href);
+    const authError = url.searchParams.get('auth_error');
+    const authMsg = url.searchParams.get('message');
+    if (authError) {
+      const msg = decodeURIComponent(authMsg || authError);
+      showToast('Login Notice', msg, '#EF4444');
+      url.searchParams.delete('auth_error');
+      url.searchParams.delete('message');
+      window.history.replaceState({}, document.title, url.pathname + (url.search ? url.search : ''));
+    }
+  } catch (_) {}
+
+  // 2. Fetch authenticated user profile
+  try {
+    const res = await fetch('/api/v1/auth/me', {
+      credentials: 'same-origin'
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.authenticated) {
+        state.currentUser = data;
+        renderHeaderAuth();
+        return;
+      }
+    }
+    state.currentUser = null;
+    renderHeaderAuth();
+  } catch (err) {
+    state.currentUser = null;
+    renderHeaderAuth();
+  }
+}
+
+function renderHeaderAuth() {
+  const container = document.getElementById('header-auth-container');
+  if (!container) return;
+
+  if (state.currentUser) {
+    const u = state.currentUser;
+    const name = escapeHtml(u.displayName || 'Player');
+    const avatar = u.avatarUrl ? escapeHtml(u.avatarUrl) : '';
+    const avatarHtml = avatar
+      ? `<img class="user-pill-avatar" src="${avatar}" onerror="this.onerror=null;this.parentElement.innerHTML='<div class=\\'user-pill-avatar\\'>${escapeHtml(name.charAt(0).toUpperCase())}</div>';" alt="${name}" />`
+      : `<div class="user-pill-avatar">${escapeHtml(name.charAt(0).toUpperCase())}</div>`;
+    const pubId = escapeHtml(u.publicPlayerId || '');
+    const balance = Number(u.balance || 0).toLocaleString();
+    const castleLvl = u.castleLevel || 0;
+    const ffStats = u.fishFightStats || { wins: 0, losses: 0, winRatePercent: 0 };
+    const fishCount = u.totalFish || 0;
+
+    container.innerHTML = `
+      <div class="user-pill-container" id="user-menu-trigger">
+        <button class="user-pill-btn" onclick="window.toggleUserMenu && window.toggleUserMenu(event)" aria-label="User Account Menu">
+          ${avatarHtml}
+          <span class="user-pill-name">${name}</span>
+          <span class="verified-check-badge" title="Verified YouTube Account">✓</span>
+          <span class="user-pill-caret">▾</span>
+        </button>
+        <div class="user-dropdown-menu" id="user-dropdown-menu" style="display:none;">
+          <div class="user-menu-header">
+            <div>
+              <div class="user-menu-name">${name}</div>
+              <div class="user-menu-tag">${pubId}</div>
+            </div>
+            <span class="verified-tag">✓ Verified YouTube</span>
+          </div>
+          <div class="user-menu-stats-row">
+            <div class="user-menu-stat-item">
+              <span class="um-label">GOTI BALANCE</span>
+              <span class="um-val">🪙 ${balance}</span>
+            </div>
+            <div class="user-menu-stat-item">
+              <span class="um-label">WATER CASTLE</span>
+              <span class="um-val">🏰 Lv.${castleLvl}</span>
+            </div>
+          </div>
+          <div class="user-menu-fishfight-row">
+            <div class="um-ff-title">
+              <span>⚔️ Fish Fight Arena</span>
+              <span class="um-ff-fishcount">🐟 ${fishCount} Owned</span>
+            </div>
+            <div class="um-ff-stats">
+              <span>${ffStats.wins}W - ${ffStats.losses}L (${ffStats.winRatePercent}%)</span>
+              <a href="/fishfight" style="color:#F87171;text-decoration:underline;font-size:0.75rem;">Fight ➔</a>
+            </div>
+          </div>
+          <div class="user-menu-divider"></div>
+          <a href="/u/${pubId}" class="user-menu-link" onclick="window.closeUserMenu && window.closeUserMenu();">
+            <span>👤 My Public Collection</span>
+          </a>
+          <a href="/fishfight" class="user-menu-link" onclick="window.closeUserMenu && window.closeUserMenu();">
+            <span>⚔️ Enter Fish Fight Arena</span>
+          </a>
+          <button class="user-menu-link logout-btn" onclick="window.logoutGoti && window.logoutGoti();">
+            <span>🚪 Log Out</span>
+          </button>
+        </div>
+      </div>
+    `;
+  } else {
+    container.innerHTML = `
+      <button id="btn-google-login" class="btn-google-login" onclick="window.startGoogleLogin && window.startGoogleLogin()">
+        <svg width="16" height="16" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
+        <span>Login with Google</span>
+      </button>
+    `;
+  }
+}
+
+function toggleUserMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('user-dropdown-menu');
+  if (menu) {
+    const isHidden = menu.style.display === 'none';
+    menu.style.display = isHidden ? 'block' : 'none';
+  }
+}
+
+function closeUserMenu() {
+  const menu = document.getElementById('user-dropdown-menu');
+  if (menu) menu.style.display = 'none';
+}
+
+async function startGoogleLogin() {
+  try {
+    const returnUrl = window.location.pathname + window.location.search;
+    const res = await fetch(`/api/v1/auth/google/url?return_url=${encodeURIComponent(returnUrl)}`);
+    const data = await res.json();
+    if (data.url) {
+      window.location.href = data.url;
+    } else {
+      showToast('Login Error', 'Failed to generate Google login URL', '#EF4444');
+    }
+  } catch (err) {
+    showToast('Login Error', err.message, '#EF4444');
+  }
+}
+
+async function logoutGoti() {
+  try {
+    closeUserMenu();
+    await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    state.currentUser = null;
+    renderHeaderAuth();
+    showToast('Logged Out', 'You have been safely signed out.', '#38BDF8');
+  } catch (err) {
+    showToast('Logout Error', err.message, '#EF4444');
+  }
+}
+
+window.startGoogleLogin = startGoogleLogin;
+window.logoutGoti = logoutGoti;
+window.toggleUserMenu = toggleUserMenu;
+window.closeUserMenu = closeUserMenu;
+
 
 /* ==========================================================================
    ROUTING
@@ -845,6 +1016,12 @@ function renderHomePage() {
           </div>
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+            <span>⚔️ 3D FISH FIGHT</span>
+          </a>
+          <div id="header-auth-container" class="header-auth-container"></div>
+        </div>
       </div>
     </header>
 
@@ -880,6 +1057,7 @@ function renderHomePage() {
       <span>made with <span class="heart-icon">❤️</span> by <strong>acrone</strong></span>
     </footer>
   `;
+  renderHeaderAuth();
 }
 
 /* ==========================================================================
@@ -966,8 +1144,14 @@ function renderProfileShell() {
             </div>
             <div><span class="brand-text-accent">COLLECTION</span></div>
           </a>
-          <div class="header-status-badge" id="sse-indicator">
-            <span class="pulse-dot"></span> Live Sync Active
+          <div style="display:flex;align-items:center;gap:12px;">
+            <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+              <span>⚔️ 3D FISH FIGHT</span>
+            </a>
+            <div class="header-status-badge" id="sse-indicator">
+              <span class="pulse-dot"></span> Live Sync Active
+            </div>
+            <div id="header-auth-container" class="header-auth-container"></div>
           </div>
         </div>
       </header>
@@ -1036,6 +1220,7 @@ function renderProfileShell() {
         <div class="modal-box" id="modal-box"></div>
       </div>
     `;
+    renderHeaderAuth();
   }
 
   updateStatsDom();
@@ -2079,6 +2264,12 @@ function renderProfileNotFound(attemptedId) {
           </div>
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+            <span>⚔️ 3D FISH FIGHT</span>
+          </a>
+          <div id="header-auth-container" class="header-auth-container"></div>
+        </div>
       </div>
     </header>
 
@@ -2165,6 +2356,12 @@ function renderServerError(attemptedId, message) {
           </div>
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+            <span>⚔️ 3D FISH FIGHT</span>
+          </a>
+          <div id="header-auth-container" class="header-auth-container"></div>
+        </div>
       </div>
     </header>
 
@@ -2220,6 +2417,12 @@ function renderNetworkError(attemptedId, message) {
           </div>
           <div><span class="brand-text-accent">COLLECTION</span></div>
         </a>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <a href="/fishfight" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(216,60,83,0.2),rgba(216,60,83,0.05));border:1px solid rgba(216,60,83,0.5);color:#F87171;padding:6px 14px;border-radius:20px;font-size:0.8rem;font-weight:800;text-decoration:none;transition:all 0.2s ease;">
+            <span>⚔️ 3D FISH FIGHT</span>
+          </a>
+          <div id="header-auth-container" class="header-auth-container"></div>
+        </div>
       </div>
     </header>
 

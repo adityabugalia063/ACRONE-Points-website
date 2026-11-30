@@ -117,7 +117,10 @@ export function registerFishFightRoutes(router) {
 
       let player = null;
       const authHeader = req.headers.authorization || req.headers['x-fishfight-session'] || '';
-      const sessionToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
+      let sessionToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
+      if (!sessionToken && req.cookies?.goti_session) {
+        sessionToken = req.cookies.goti_session;
+      }
       if (sessionToken) {
         const sessionPayload = FishFightAuthService.verifySessionToken(sessionToken);
         if (sessionPayload?.playerId) {
@@ -147,7 +150,11 @@ export function registerFishFightRoutes(router) {
       const statusMap = {
         CHALLENGE_EXPIRED: 410,
         CANNOT_ACCEPT_OWN_CHALLENGE: 403,
-        NOT_DESIGNATED_PLAYER: 403
+        NOT_DESIGNATED_PLAYER: 403,
+        CHALLENGE_ALREADY_ACCEPTED: 409,
+        ACTIVE_MATCH_EXISTS: 409,
+        INSUFFICIENT_FISH: 400,
+        INSUFFICIENT_BALANCE: 400
       };
       return res.status(statusMap[err.code] || 400).json({
         error: err.code || 'ACCEPT_ERROR',

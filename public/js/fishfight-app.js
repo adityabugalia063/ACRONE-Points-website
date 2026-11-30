@@ -25,6 +25,15 @@ class FishFightApp {
 
   async init() {
     const url = new URL(window.location.href);
+    const authError = url.searchParams.get('auth_error');
+    if (authError) {
+      const msg = url.searchParams.get('message') || authError;
+      alert(`Google Login Notice: ${decodeURIComponent(msg)}`);
+      url.searchParams.delete('auth_error');
+      url.searchParams.delete('message');
+      window.history.replaceState({}, document.title, url.pathname + (url.search || ''));
+    }
+
     const sessionFromQuery = url.searchParams.get('session');
     if (sessionFromQuery) {
       this.sessionToken = sessionFromQuery;
@@ -601,20 +610,32 @@ class FishFightApp {
   }
 
   async restoreAuthSession() {
-    if (!this.sessionToken) return;
     try {
+      const headers = {};
+      if (this.sessionToken) {
+        headers['Authorization'] = `Bearer ${this.sessionToken}`;
+      }
       const res = await fetch('/api/v1/fishfight/auth/me', {
-        headers: { Authorization: `Bearer ${this.sessionToken}` }
+        headers,
+        credentials: 'same-origin'
       });
       if (res.ok) {
-        this.currentUser = await res.json();
-        this.renderUserBadge();
-      } else {
+        const data = await res.json();
+        if (data && (data.authenticated || data.publicPlayerId)) {
+          this.currentUser = data;
+          this.renderUserBadge();
+          return;
+        }
+      }
+      if (this.sessionToken) {
         localStorage.removeItem('ff_session_token');
         this.sessionToken = null;
       }
+      this.currentUser = null;
+      this.renderUserBadge();
     } catch {
       this.currentUser = null;
+      this.renderUserBadge();
     }
   }
 
@@ -624,18 +645,32 @@ class FishFightApp {
 
     if (this.currentUser) {
       authPill.innerHTML = `
-        <img src="${this.currentUser.avatarUrl || '/assets/castles/fallback_castle.svg'}" onerror="this.onerror=null;this.src='/assets/castles/fallback_castle.svg'" />
-        <span>${this.currentUser.displayName}</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <img src="${this.currentUser.avatarUrl || '/assets/castles/fallback_castle.svg'}" onerror="this.onerror=null;this.src='/assets/castles/fallback_castle.svg'" style="width:24px;height:24px;border-radius:50%;object-fit:cover;" />
+          <span style="font-weight:700;">${this.escapeHtml(this.currentUser.displayName)}</span>
+          <span style="background:#10B981;color:#09090C;font-size:10px;font-weight:900;width:14px;height:14px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;" title="Verified YouTube Account">✓</span>
+          <button id="ff-logout-btn" style="background:none;border:none;color:#A2A2AD;font-size:0.75rem;cursor:pointer;margin-left:4px;padding:2px 6px;" title="Logout">🚪</button>
+        </div>
       `;
+      document.getElementById('ff-logout-btn')?.addEventListener('click', async () => {
+        try {
+          await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' });
+        } catch (_) {}
+        localStorage.removeItem('ff_session_token');
+        this.sessionToken = null;
+        this.currentUser = null;
+        this.renderUserBadge();
+      });
     } else {
       authPill.innerHTML = `<button class="ff-btn ff-btn-secondary" style="padding:4px 12px;font-size:0.8rem;" id="login-nav-btn">Login with Google</button>`;
       document.getElementById('login-nav-btn')?.addEventListener('click', () => this.startGoogleOAuth());
     }
   }
 
-  async startGoogleOAuth() {
+  async startGoogleOAuth(returnUrl) {
     try {
-      const res = await fetch('/api/v1/fishfight/auth/google/url');
+      const target = returnUrl || window.location.href;
+      const res = await fetch(`/api/v1/fishfight/auth/google/url?return_url=${encodeURIComponent(target)}`);
       const data = await res.json();
       if (data.url) {
         window.location.href = data.url;
@@ -786,18 +821,20 @@ class FishFightApp {
 
   async acceptChallenge(token) {
     if (!this.currentUser) {
-      // Must authenticate with Google first
-      this.startGoogleOAuth();
+      // Must authenticate with Google first, preserving challenge URL
+      this.startGoogleOAuth(window.location.href);
       return;
     }
 
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (this.sessionToken) {
+        headers['Authorization'] = `Bearer ${this.sessionToken}`;
+      }
       const res = await fetch(`/api/v1/fishfight/challenges/${token}/accept`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.sessionToken}`
-        },
+        headers,
+        credentials: 'same-origin',
         body: JSON.stringify({ accepterPublicId: this.currentUser.publicPlayerId })
       });
 

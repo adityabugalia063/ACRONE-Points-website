@@ -252,9 +252,13 @@ test('Fish Fight Authoritative Combat & Match Suite', async (t) => {
       }
     );
 
-    // Cleanup: cancel match reservations
+    // Cleanup: cancel match reservations & finalize match
     await execute(
       "UPDATE fish_fight_inventory_reservations SET status = 'released' WHERE match_id = ?",
+      [match.matchId]
+    );
+    await execute(
+      "UPDATE fish_fight_matches SET status = 'completed' WHERE id = ?",
       [match.matchId]
     );
   });

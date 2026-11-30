@@ -21,7 +21,9 @@ export const router = new Router();
 
 // 1. Global Middleware: CORS & Security Headers
 router.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = req.headers.origin || '*';
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
@@ -48,7 +50,50 @@ router.use((req, res, next) => {
   next();
 });
 
-// 2. Global Middleware: Body Parser for POST/PUT requests
+// 2. Global Middleware: Cookie Parser & Helpers
+router.use((req, res, next) => {
+  req.cookies = {};
+  const cookieHeader = req.headers?.cookie;
+  if (cookieHeader) {
+    const pairs = cookieHeader.split(';');
+    for (const pair of pairs) {
+      const idx = pair.indexOf('=');
+      if (idx > 0) {
+        const key = pair.substring(0, idx).trim();
+        const val = pair.substring(idx + 1).trim();
+        try {
+          req.cookies[key] = decodeURIComponent(val);
+        } catch (_) {
+          req.cookies[key] = val;
+        }
+      }
+    }
+  }
+
+  res.setCookie = (name, val, options = {}) => {
+    const parts = [`${name}=${encodeURIComponent(val)}`];
+    parts.push(`Path=${options.path || '/'}`);
+    if (options.maxAge) parts.push(`Max-Age=${options.maxAge}`);
+    if (options.httpOnly !== false) parts.push('HttpOnly');
+    parts.push(`SameSite=${options.sameSite || 'Lax'}`);
+    if (options.secure || process.env.NODE_ENV === 'production') parts.push('Secure');
+    res.setHeader('Set-Cookie', parts.join('; '));
+  };
+
+  res.clearCookie = (name, options = {}) => {
+    const parts = [`${name}=`];
+    parts.push(`Path=${options.path || '/'}`);
+    parts.push('Max-Age=0');
+    if (options.httpOnly !== false) parts.push('HttpOnly');
+    parts.push(`SameSite=${options.sameSite || 'Lax'}`);
+    if (options.secure || process.env.NODE_ENV === 'production') parts.push('Secure');
+    res.setHeader('Set-Cookie', parts.join('; '));
+  };
+
+  next();
+});
+
+// 3. Global Middleware: Body Parser for POST/PUT requests
 router.use((req, res, next) => {
   if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'PATCH') {
     return next();
