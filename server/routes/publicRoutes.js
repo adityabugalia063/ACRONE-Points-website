@@ -193,6 +193,20 @@ export function registerPublicRoutes(router) {
       });
     }
 
+    // In serverless environments (e.g. Vercel), persistent SSE streams exceed the execution timeout
+    // and cause function timeouts. Signal the client immediately to use light polling instead.
+    if (process.env.VERCEL) {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'close',
+        'Access-Control-Allow-Origin': '*'
+      });
+      res.write(`event: sse_unavailable\ndata: ${JSON.stringify({ mode: 'polling', reason: 'serverless' })}\n\n`);
+      res.end();
+      return;
+    }
+
     // Set SSE HTTP response headers
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',

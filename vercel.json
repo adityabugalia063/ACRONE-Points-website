@@ -1,5 +1,10 @@
 {
   "version": 2,
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 15
+    }
+  },
   "rewrites": [
     {
       "source": "/api",
@@ -8,6 +13,14 @@
     {
       "source": "/api/(.*)",
       "destination": "/api/index.js?__path=/api/$1"
+    },
+    {
+      "source": "/fishfight",
+      "destination": "/fishfight.html"
+    },
+    {
+      "source": "/fishfight/(.*)",
+      "destination": "/fishfight.html"
     },
     {
       "source": "/u/(.*)",
@@ -28,7 +41,16 @@
   ],
   "headers": [
     {
-      "source": "/(assets|css|js)/(.*)",
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(css|js)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

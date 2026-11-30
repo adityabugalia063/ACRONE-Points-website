@@ -485,7 +485,10 @@ class FishFightApp {
     const traitEl = document.getElementById('guardian-preview-trait');
 
     const castleLvl = String(level).padStart(2, '0');
-    if (imgEl) imgEl.src = `/assets/castles/water_castle_level_${castleLvl}.png`;
+    if (this._imgDebounce) clearTimeout(this._imgDebounce);
+    this._imgDebounce = setTimeout(() => {
+      if (imgEl) imgEl.src = `/assets/castles/water_castle_level_${castleLvl}.png`;
+    }, 150);
     if (lvlEl) lvlEl.innerText = `LV. ${level}`;
 
     const auraPct = (level * 0.2).toFixed(1);

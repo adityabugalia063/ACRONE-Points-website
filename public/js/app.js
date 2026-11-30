@@ -305,20 +305,34 @@ function setupSse(publicPlayerId) {
     } catch (err) {}
   });
 
+  state.eventSource.addEventListener('sse_unavailable', () => {
+    closeSse();
+    state.sseStatus = 'connected';
+    updateSseIndicator();
+  });
+
+  let sseErrorCount = 0;
   state.eventSource.onerror = () => {
+    sseErrorCount++;
+    if (sseErrorCount >= 3) {
+      closeSse();
+      state.sseStatus = 'connected';
+      updateSseIndicator();
+      return;
+    }
     state.sseStatus = 'reconnecting';
     updateSseIndicator();
     // Poll missed events during reconnection
     syncMissedEvents(publicPlayerId);
   };
 
-  // Periodic fallback synchronization for multi-instance serverless resilience
+  // Periodic fallback synchronization for multi-instance serverless resilience (20s interval)
   if (state.syncMissedEventsTimer) clearInterval(state.syncMissedEventsTimer);
   state.syncMissedEventsTimer = setInterval(() => {
     if (state.publicPlayerId === publicPlayerId && !document.hidden) {
       syncMissedEvents(publicPlayerId);
     }
-  }, 8000);
+  }, 20000);
   window.syncMissedEventsTimer = state.syncMissedEventsTimer;
   syncMissedEventsTimer = state.syncMissedEventsTimer;
 }

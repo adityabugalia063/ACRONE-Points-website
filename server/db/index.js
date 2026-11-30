@@ -55,6 +55,22 @@ export async function ensureDbReady() {
           await client.execute('PRAGMA foreign_keys = ON;');
         } catch (_) {}
       }
+
+      // Fast-path: Check if database tables and seed data already exist.
+      // Eliminates 300+ remote SQL queries on every serverless cold start.
+      try {
+        const itemCheck = await client.execute('SELECT COUNT(*) as count FROM catalog_items;');
+        const combatCheck = await client.execute('SELECT COUNT(*) as count FROM fish_combat_configs;');
+        const itemCount = Number(itemCheck?.rows?.[0]?.count ?? 0);
+        const combatCount = Number(combatCheck?.rows?.[0]?.count ?? 0);
+
+        if (itemCount >= 135 && combatCount >= 60) {
+          return client;
+        }
+      } catch (_) {
+        // Tables missing; proceed to full schema & seed
+      }
+
       await initSchema(client);
       await seedCatalog(client);
       await seedFishCombatData(client);
