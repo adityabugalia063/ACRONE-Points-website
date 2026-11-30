@@ -68,7 +68,12 @@ export async function dispatch(router, { method = 'GET', url = '/', headers = {}
       setHeader(name, val) { this.headers[name.toLowerCase()] = val; },
       setCookie(name, val, options = {}) {
         const parts = [`${name}=${encodeURIComponent(val)}`, `Path=${options.path || '/'}`];
-        if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
+        if (options.maxAge !== undefined) {
+          parts.push(`Max-Age=${options.maxAge}`);
+          if (options.maxAge > 0) {
+            parts.push(`Expires=${new Date(Date.now() + options.maxAge * 1000).toUTCString()}`);
+          }
+        }
         if (options.httpOnly !== false) parts.push('HttpOnly');
         parts.push(`SameSite=${options.sameSite || 'Lax'}`);
         if (options.secure) parts.push('Secure');

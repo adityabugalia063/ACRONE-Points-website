@@ -1,4 +1,4 @@
-import { FishFightArena3D } from './fishfight-arena3d.js';
+import { FishFightArena2D } from './fishfight-arena2d.js?v=4.1';
 
 class FishFightApp {
   constructor() {
@@ -9,6 +9,10 @@ class FishFightApp {
     this.currentReplay = null;
     this.selectedAiLevel = 5;
     this._oauthInFlight = false;
+    this._authRetryCount = 0;
+    this._codexFiltersBound = false;
+    this._codexPromise = null;
+    this._combosPromise = null;
 
     this.selectedSlots = [null, null, null, null, null]; // 5 slots
     this.currentFormation = 'balanced';
@@ -20,6 +24,8 @@ class FishFightApp {
 
     this.arena = null;
     this.prepTimerInterval = null;
+    this.previewTimerInterval = null;
+    this.previewExpiresAtMs = 0;
     this.opponentPoller = null;
 
     this.init();
@@ -135,23 +141,93 @@ class FishFightApp {
       .replace(/'/g, '&#039;');
   }
 
+  renderCodexSkeleton() {
+    return Array.from({ length: 8 }).map(() => `
+      <div class="ff-codex-fish-card" aria-busy="true">
+        <div class="ff-codex-card-top">
+          <div class="ff-skeleton" style="width:62px;height:62px;border-radius:10px;flex-shrink:0;"></div>
+          <div style="flex:1;">
+            <div class="ff-skeleton" style="width:75%;height:14px;margin-bottom:8px;"></div>
+            <div class="ff-skeleton" style="width:90%;height:18px;margin-bottom:6px;"></div>
+            <div class="ff-skeleton" style="width:55%;height:14px;"></div>
+          </div>
+        </div>
+        <div class="ff-codex-stats-grid" style="margin-top:12px;">
+          <div class="ff-skeleton" style="height:40px;"></div>
+          <div class="ff-skeleton" style="height:40px;"></div>
+          <div class="ff-skeleton" style="height:40px;"></div>
+          <div class="ff-skeleton" style="height:40px;"></div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  renderCombosSkeleton() {
+    return Array.from({ length: 6 }).map(() => `
+      <div class="ff-combo-card" aria-busy="true">
+        <div class="ff-skeleton" style="width:60%;height:20px;margin-bottom:12px;"></div>
+        <div class="ff-skeleton" style="width:85%;height:24px;margin-bottom:12px;"></div>
+        <div class="ff-skeleton" style="width:100%;height:34px;"></div>
+      </div>
+    `).join('');
+  }
+
+  renderPrepSkeleton() {
+    const slots = Array.from({ length: 5 }).map(() => `
+      <div class="ff-slot-card" aria-busy="true">
+        <div class="ff-skeleton" style="width:48px;height:48px;margin:10px auto 8px;border-radius:8px;"></div>
+        <div class="ff-skeleton" style="width:75%;height:14px;margin:0 auto 6px;"></div>
+        <div class="ff-skeleton" style="width:60%;height:10px;margin:0 auto;"></div>
+      </div>
+    `).join('');
+    const chips = Array.from({ length: 10 }).map(() => `
+      <div class="ff-fish-chip" aria-busy="true" style="pointer-events:none;">
+        <div class="ff-skeleton" style="width:50px;height:50px;margin:0 auto 6px;border-radius:8px;"></div>
+        <div class="ff-skeleton" style="width:70%;height:12px;margin:0 auto;"></div>
+      </div>
+    `).join('');
+    return { slots, chips };
+  }
+
   async loadCodexData() {
+    const grid = document.getElementById('codex-fish-grid');
+    if (this.codexFishList.length > 0) {
+      this.setupCodexFilters();
+      this.renderCodex();
+      return;
+    }
+    if (grid) grid.innerHTML = this.renderCodexSkeleton();
+
     try {
-      const res = await fetch('/api/v1/fishfight/combat-catalog');
-      if (!res.ok) throw new Error('Catalog failed to load');
-      const data = await res.json();
+      if (!this._codexPromise) {
+        this._codexPromise = fetch('/api/v1/fishfight/combat-catalog', { credentials: 'same-origin' })
+          .then(async (res) => {
+            if (!res.ok) throw new Error(`Catalog failed (${res.status})`);
+            return res.json();
+          })
+          .finally(() => { this._codexPromise = null; });
+      }
+      const data = await this._codexPromise;
       this.codexFishList = data.items || [];
       this.setupCodexFilters();
       this.renderCodex();
     } catch (err) {
-      const grid = document.getElementById('codex-fish-grid');
       if (grid) {
-        grid.innerHTML = `<p style="color:var(--accent-crimson);padding:30px;text-align:center;">Failed to load fish codex: ${err.message}</p>`;
+        grid.innerHTML = `
+          <div style="grid-column:1/-1;text-align:center;padding:32px;background:#16161D;border:1px solid #282832;border-radius:10px;">
+            <p style="color:#FCA5A5;margin-bottom:12px;">Failed to load fish codex: ${this.escapeHtml(err.message)}</p>
+            <button type="button" class="ff-btn ff-btn-secondary" id="retry-codex-btn">Retry Codex</button>
+          </div>
+        `;
+        document.getElementById('retry-codex-btn')?.addEventListener('click', () => this.loadCodexData());
       }
     }
   }
 
   setupCodexFilters() {
+    if (this._codexFiltersBound) return;
+    this._codexFiltersBound = true;
+
     const searchInput = document.getElementById('codex-search-input');
     if (searchInput) {
       let debounceTimer = null;
@@ -239,7 +315,7 @@ class FishFightApp {
           <div>
             <div class="ff-codex-card-top">
               <div class="ff-codex-art-wrap">
-                <img src="${imgPath}" alt="${this.escapeHtml(fish.name)}" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
+                <img src="${imgPath}" alt="${this.escapeHtml(fish.name)}" width="56" height="56" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
               </div>
               <div class="ff-codex-info">
                 <div class="ff-codex-badges-row">
@@ -269,14 +345,35 @@ class FishFightApp {
   }
 
   async loadCombosData() {
+    const grid = document.getElementById('combos-reference-grid');
+    if (this.combosList.length > 0) {
+      this.renderCombos();
+      return;
+    }
+    if (grid) grid.innerHTML = this.renderCombosSkeleton();
+
     try {
-      const res = await fetch('/api/v1/fishfight/combos');
-      if (!res.ok) throw new Error('Combos failed to load');
-      const data = await res.json();
+      if (!this._combosPromise) {
+        this._combosPromise = fetch('/api/v1/fishfight/combos', { credentials: 'same-origin' })
+          .then(async (res) => {
+            if (!res.ok) throw new Error(`Combos failed (${res.status})`);
+            return res.json();
+          })
+          .finally(() => { this._combosPromise = null; });
+      }
+      const data = await this._combosPromise;
       this.combosList = data.combos || [];
       this.renderCombos();
     } catch (err) {
-      console.warn('Could not load combos:', err);
+      if (grid) {
+        grid.innerHTML = `
+          <div style="grid-column:1/-1;text-align:center;padding:28px;background:#16161D;border:1px solid #282832;border-radius:10px;">
+            <p style="color:#FCA5A5;margin-bottom:10px;">Failed to load combos: ${this.escapeHtml(err.message)}</p>
+            <button type="button" class="ff-btn ff-btn-secondary" id="retry-combos-btn">Retry Combos</button>
+          </div>
+        `;
+        document.getElementById('retry-combos-btn')?.addEventListener('click', () => this.loadCombosData());
+      }
     }
   }
 
@@ -362,6 +459,7 @@ class FishFightApp {
     const exitBtn = document.getElementById('arena-leave-btn');
     if (exitBtn) {
       exitBtn.addEventListener('click', () => {
+        this.arena?.stop();
         if (document.fullscreenElement && document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
         }
@@ -422,6 +520,7 @@ class FishFightApp {
     const rematchBtn = document.getElementById('result-rematch-btn');
     if (rematchBtn) {
       rematchBtn.addEventListener('click', () => {
+        this.arena?.stop();
         document.getElementById('result-modal').classList.remove('active');
         this.selectedSlots = [null, null, null, null, null];
         this.currentMatchId = null;
@@ -661,14 +760,20 @@ class FishFightApp {
 
   async restoreAuthSession() {
     const authPill = document.getElementById('auth-pill');
-    if (authPill) authPill.innerHTML = '<span>Loading your GOTI account...</span>';
+    if (authPill && !this.currentUser) {
+      authPill.innerHTML = '<span>Loading your GOTI account...</span>';
+    }
 
     try {
       const res = await fetch('/api/v1/auth/me', {
         credentials: 'same-origin'
       });
+      if (res.status >= 500) {
+        throw new Error(`Server temporarily unavailable (${res.status})`);
+      }
       if (res.ok) {
         const data = await res.json();
+        this._authRetryCount = 0;
         if (data && data.authenticated && data.publicPlayerId) {
           this.currentUser = data;
           this.renderUserBadge();
@@ -678,9 +783,41 @@ class FishFightApp {
       this.currentUser = null;
       this.renderUserBadge();
     } catch (err) {
-      console.error('[FishFight] Failed to restore session:', err);
-      this.currentUser = null;
-      this.renderUserBadge();
+      console.warn('[FishFight] Transient error restoring session (preserving current login state):', err);
+      if (this.currentUser) {
+        this.renderUserBadge();
+        return;
+      }
+      if (authPill) {
+        authPill.innerHTML = `
+          <div class="auth-reconnect-pill">
+            <span>Reconnecting...</span>
+            <button type="button" class="auth-retry-btn" id="ff-retry-auth-btn">Retry</button>
+          </div>
+        `;
+        document.getElementById('ff-retry-auth-btn')?.addEventListener('click', () => {
+          this._authRetryCount = 0;
+          this.restoreAuthSession().then(() => {
+            if (this.currentUser) {
+              this.loadCodexData();
+              this.loadCombosData();
+              this.routeFromUrl();
+            }
+          });
+        });
+      }
+      if (this._authRetryCount < 3) {
+        this._authRetryCount++;
+        setTimeout(() => {
+          this.restoreAuthSession().then(() => {
+            if (this.currentUser) {
+              this.loadCodexData();
+              this.loadCombosData();
+              this.routeFromUrl();
+            }
+          });
+        }, 2500 * this._authRetryCount);
+      }
     }
   }
 
@@ -838,10 +975,26 @@ class FishFightApp {
   // View A: Challenge Preview
   async showChallengePreview(token) {
     this.switchView('view-preview');
+    const container = document.getElementById('preview-content');
+    if (container) {
+      container.innerHTML = `
+        <div aria-busy="true" style="padding:12px 0;">
+          <div class="ff-skeleton" style="width:210px;height:32px;border-radius:9999px;margin:0 auto 22px;"></div>
+          <div class="ff-skeleton" style="width:88px;height:88px;border-radius:50%;margin:0 auto 14px;"></div>
+          <div class="ff-skeleton" style="width:180px;height:24px;margin:0 auto 10px;"></div>
+          <div class="ff-skeleton" style="width:240px;height:30px;margin:0 auto 20px;"></div>
+          <div class="ff-skeleton" style="width:100%;height:84px;border-radius:10px;margin-bottom:20px;"></div>
+          <div class="ff-skeleton" style="width:100%;height:46px;border-radius:10px;"></div>
+        </div>
+      `;
+    }
     try {
-      const res = await fetch(`/api/v1/fishfight/challenges/${token}`);
+      const res = await fetch(`/api/v1/fishfight/challenges/${encodeURIComponent(token)}`, {
+        credentials: 'same-origin'
+      });
       if (!res.ok) {
-        document.getElementById('preview-content').innerHTML = `
+        if (this.previewTimerInterval) clearInterval(this.previewTimerInterval);
+        container.innerHTML = `
           <h2>Challenge Expired or Unavailable</h2>
           <p>This 60-second challenge link has expired or has already been completed.</p>
           <a href="/" class="ff-btn ff-btn-secondary" style="display:inline-block;margin-top:16px;">Return to Collection</a>
@@ -852,7 +1005,14 @@ class FishFightApp {
       const data = await res.json();
       this.renderPreviewCard(data, token);
     } catch (e) {
-      alert('Failed to load challenge: ' + e.message);
+      if (container) {
+        container.innerHTML = `
+          <h2>Unable to Load Challenge</h2>
+          <p style="color:#FCA5A5;">${this.escapeHtml(e.message)}</p>
+          <button type="button" class="ff-btn ff-btn-secondary" id="retry-preview-btn" style="margin-top:16px;">Retry</button>
+        `;
+        document.getElementById('retry-preview-btn')?.addEventListener('click', () => this.showChallengePreview(token));
+      }
     }
   }
 
@@ -866,11 +1026,19 @@ class FishFightApp {
     const payout = data.proposedWinnerPayout || (pool > 0 ? Math.floor(pool * 0.95) : 0);
     const profit = payout - stake;
 
+    // Preserve countdown deadline without resetting on rerender
+    const serverRemaining = Math.max(0, Number(data.remainingSeconds ?? 60));
+    if (!this.previewExpiresAtMs || this.currentChallengeToken !== token) {
+      this.currentChallengeToken = token;
+      this.previewExpiresAtMs = Date.now() + serverRemaining * 1000;
+    }
+    const calcRemaining = () => Math.max(0, Math.ceil((this.previewExpiresAtMs - Date.now()) / 1000));
+
     container.innerHTML = `
       <div class="ff-countdown-banner">
-        ⏱️ Challenge Expires in <span id="preview-countdown">${data.remainingSeconds || 60}s</span>
+        ⏱️ Challenge Expires in <span id="preview-countdown">${calcRemaining()}s</span>
       </div>
-      <img class="ff-profile-avatar-large" src="${data.challenger.avatarUrl || '/assets/castles/fallback_castle.svg'}" onerror="this.onerror=null;this.src='/assets/castles/fallback_castle.svg'" />
+      <img class="ff-profile-avatar-large" src="${data.challenger.avatarUrl || '/assets/castles/fallback_castle.svg'}" width="88" height="88" decoding="async" onerror="this.onerror=null;this.src='/assets/castles/fallback_castle.svg'" />
       <h2>${this.escapeHtml(data.challenger.displayName)}</h2>
       <div class="ff-castle-aura-tag">🏰 Water Castle Level ${data.challenger.castleLevel} (+${aura}% Aura)</div>
 
@@ -901,14 +1069,14 @@ class FishFightApp {
 
     document.getElementById('accept-challenge-btn')?.addEventListener('click', () => this.acceptChallenge(token));
 
-    // Start 60s countdown
-    let remaining = data.remainingSeconds || 60;
-    const timer = setInterval(() => {
-      remaining--;
+    if (this.previewTimerInterval) clearInterval(this.previewTimerInterval);
+    this.previewTimerInterval = setInterval(() => {
+      const rem = calcRemaining();
       const el = document.getElementById('preview-countdown');
-      if (el) el.innerText = `${remaining}s`;
-      if (remaining <= 0) {
-        clearInterval(timer);
+      if (el) el.innerText = `${rem}s`;
+      if (rem <= 0) {
+        clearInterval(this.previewTimerInterval);
+        this.previewTimerInterval = null;
         this.showChallengePreview(token);
       }
     }, 1000);
@@ -976,6 +1144,13 @@ class FishFightApp {
   // View B: Lineup Preparation & Slot Selection
   async loadMatch(matchId) {
     this.showStatusBanner('info', '🐟 Preparing your team & loading fish inventory...');
+    const slotsGrid = document.getElementById('slots-grid');
+    const invGrid = document.getElementById('inventory-grid');
+    if (slotsGrid && invGrid) {
+      const skel = this.renderPrepSkeleton();
+      slotsGrid.innerHTML = skel.slots;
+      invGrid.innerHTML = skel.chips;
+    }
     try {
       const res = await fetch(`/api/v1/fishfight/matches/${matchId}`, {
         credentials: 'same-origin'
@@ -1167,7 +1342,7 @@ class FishFightApp {
         if (this.selectedSlots[i]) {
           this.selectedSlots[i] = null;
           this.renderSlots();
-          this.renderInventory();
+          this.updateInventoryChipCounts();
         }
       });
 
@@ -1180,40 +1355,64 @@ class FishFightApp {
     if (!container) return;
     container.innerHTML = '';
 
-    // Calculate currently used counts
+    // Preload owned fish SVG icons once for instant preparation UI
+    for (const fish of this.availableInventory) {
+      const pre = new Image();
+      pre.src = fish.existingImagePath || `/assets/items/${fish.itemId}.svg`;
+    }
+
+    this.availableInventory.forEach(fish => {
+      const chip = document.createElement('div');
+      chip.className = 'ff-fish-chip';
+      chip.dataset.itemId = fish.itemId;
+      chip.innerHTML = `
+        <span class="chip-qty">${fish.availableQuantity || fish.ownedQuantity}</span>
+        <img src="${fish.existingImagePath || '/assets/items/' + fish.itemId + '.svg'}" width="50" height="50" decoding="async" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
+        <div class="chip-name">${this.escapeHtml(fish.name)}</div>
+      `;
+
+      chip.addEventListener('click', () => {
+        const usedCounts = {};
+        for (const s of this.selectedSlots) {
+          if (s) usedCounts[s.itemId] = (usedCounts[s.itemId] || 0) + 1;
+        }
+        const remaining = (fish.availableQuantity || fish.ownedQuantity) - (usedCounts[fish.itemId] || 0);
+        if (remaining <= 0) return;
+
+        const emptyIdx = this.selectedSlots.findIndex(s => s === null);
+        if (emptyIdx !== -1) {
+          this.selectedSlots[emptyIdx] = fish;
+          this.renderSlots();
+          this.updateInventoryChipCounts();
+        } else {
+          this.showStatusBanner('warning', 'All 5 battle slots are filled. Click a slot above to unassign a fish.');
+        }
+      });
+
+      container.appendChild(chip);
+    });
+
+    this.updateInventoryChipCounts();
+  }
+
+  updateInventoryChipCounts() {
     const usedCounts = {};
     for (const s of this.selectedSlots) {
       if (s) usedCounts[s.itemId] = (usedCounts[s.itemId] || 0) + 1;
     }
 
-    this.availableInventory.forEach(fish => {
+    const container = document.getElementById('inventory-grid');
+    if (!container) return;
+    const invMap = new Map(this.availableInventory.map(f => [f.itemId, f]));
+
+    container.querySelectorAll('.ff-fish-chip[data-item-id]').forEach(chip => {
+      const fish = invMap.get(chip.dataset.itemId);
+      if (!fish) return;
       const used = usedCounts[fish.itemId] || 0;
       const available = Math.max(0, (fish.availableQuantity || fish.ownedQuantity) - used);
-
-      const chip = document.createElement('div');
-      chip.className = 'ff-fish-chip';
       chip.style.opacity = available > 0 ? '1' : '0.4';
-      chip.innerHTML = `
-        <span class="chip-qty">${available}</span>
-        <img src="${fish.existingImagePath || '/assets/items/' + fish.itemId + '.svg'}" onerror="this.onerror=null;this.src='/assets/items/fallback_item.svg'" />
-        <div class="chip-name">${fish.name}</div>
-      `;
-
-      if (available > 0) {
-        chip.addEventListener('click', () => {
-          // Find first empty slot
-          const emptyIdx = this.selectedSlots.findIndex(s => s === null);
-          if (emptyIdx !== -1) {
-            this.selectedSlots[emptyIdx] = fish;
-            this.renderSlots();
-            this.renderInventory();
-          } else {
-            alert('All 5 battle slots are filled. Click a slot to remove it.');
-          }
-        });
-      }
-
-      container.appendChild(chip);
+      const qtyEl = chip.querySelector('.chip-qty');
+      if (qtyEl) qtyEl.textContent = String(available);
     });
   }
 
@@ -1317,21 +1516,21 @@ class FishFightApp {
     }, 2000);
   }
 
-  // View C: 3D Battle Arena Playback
+  // View C: 2D Battle Arena Playback
   async startArenaReplay(matchId) {
     if (this.prepTimerInterval) clearInterval(this.prepTimerInterval);
     if (this.opponentPoller) clearInterval(this.opponentPoller);
+    this.arena?.stop();
     this.switchView('view-arena');
-    this.showStatusBanner('info', '🎬 Loading battle replay...');
+
+    const arenaLoader = document.getElementById('ff2d-arena-loader');
+    if (arenaLoader) arenaLoader.style.display = 'flex';
+    this.showStatusBanner('info', '🎬 Loading 2D battle replay...');
 
     // Attempt mobile orientation lock to landscape
     if (window.innerWidth <= 900 && screen.orientation && screen.orientation.lock) {
       screen.orientation.lock('landscape').catch(() => {});
     }
-
-    setTimeout(() => {
-      if (this.arena?.onWindowResize) this.arena.onWindowResize();
-    }, 120);
 
     try {
       const [matchHttp, replayHttp] = await Promise.all([
@@ -1345,7 +1544,6 @@ class FishFightApp {
         throw new Error(replayRes.message || matchRes.message || 'Battle replay unavailable');
       }
 
-      this.clearStatusBanner();
       this.currentMatchMeta = matchRes;
       this.currentReplay = replayRes;
 
@@ -1367,7 +1565,7 @@ class FishFightApp {
       });
 
       if (!this.arena) {
-        this.arena = new FishFightArena3D(
+        this.arena = new FishFightArena2D(
           'ff-canvas-container',
           (event) => this.handleLiveEvent(event),
           () => this.handleMatchFinished(this.currentReplay)
@@ -1382,9 +1580,15 @@ class FishFightApp {
         throw new Error('Match team slots are missing from replay data');
       }
 
+      // Preload ONLY the 2 active teams' SVG artworks before starting 2D battle
+      await this.arena.preloadTeamArt(p1Slots, p2Slots);
+      if (arenaLoader) arenaLoader.style.display = 'none';
+      this.clearStatusBanner();
+
       this.arena.spawnTeams(p1Slots, p2Slots);
       this.arena.loadBattleReplay(replayRes.events || []);
     } catch (e) {
+      if (arenaLoader) arenaLoader.style.display = 'none';
       console.error('[FishFight] Failed to load battle replay:', e);
       this.showStatusBanner('error', `<strong>Failed to load battle replay:</strong> ${this.escapeHtml(e.message)}`);
       this.switchView('view-home');

@@ -531,15 +531,31 @@ test('Fish Fight API - AI Practice Battle (Auth Required, Real Inventory Enforce
   assert.equal(Number(postPlayer.balance), 5000);
 });
 
-test('Fish Fight Access Protection - Auth-Required HTML Gate & All 60 Fish Assets Present', () => {
+test('Fish Fight Access Protection, 2D-Only Gameplay Path & Loading Optimizations', () => {
   const html = fs.readFileSync(path.join(config.publicStaticDir, 'fishfight.html'), 'utf8');
   assert.ok(html.includes('id="view-auth-required"'), 'fishfight.html must contain auth-required screen');
   assert.ok(!html.includes('<section id="view-home" class="ff-view active"'), 'view-home must NOT be active by default');
   assert.ok(html.includes('id="btn-ff-login-required"'));
+  assert.ok(html.includes('id="ff2d-arena-loader"'), 'fishfight.html must include 2D arena initialization loader');
+  assert.ok(!html.includes('three.min.js'), 'fishfight.html must NOT load Three.js');
+  assert.ok(!html.includes('3D'), 'fishfight.html must present Fish Fight as 2D only');
 
   const appJs = fs.readFileSync(path.join(config.publicStaticDir, 'js/fishfight-app.js'), 'utf8');
   assert.ok(!appJs.includes('ff_session_token'), 'Must not store session token in localStorage');
   assert.ok(appJs.includes("credentials: 'same-origin'"));
+  assert.ok(appJs.includes('FishFightArena2D'), 'Must use 2D battle arena renderer');
+  assert.ok(!appJs.includes('FishFightArena3D'), 'Must NOT reference 3D battle arena');
+  assert.ok(!appJs.includes('fishfight-arena3d'), 'Must NOT import 3D battle arena');
+  assert.ok(!fs.existsSync(path.join(config.publicStaticDir, 'js/fishfight-arena3d.js')), '3D arena script must be removed');
+
+  const arena2dJs = fs.readFileSync(path.join(config.publicStaticDir, 'js/fishfight-arena2d.js'), 'utf8');
+  assert.ok(!/THREE|WebGLRenderer|\.glb|GLTFLoader/i.test(arena2dJs), '2D arena must have zero 3D/GLB/WebGL references');
+  assert.ok(arena2dJs.includes('preloadTeamArt'), '2D arena must preload only active team SVG artwork');
+
+  const mainCss = fs.readFileSync(path.join(config.publicStaticDir, 'css/app.css'), 'utf8');
+  const ffCss = fs.readFileSync(path.join(config.publicStaticDir, 'css/fishfight.css'), 'utf8');
+  assert.ok(mainCss.includes('prefers-reduced-motion'));
+  assert.ok(ffCss.includes('prefers-reduced-motion'));
 
   const svgFiles = fs.readdirSync(path.join(config.publicStaticDir, 'assets/items')).filter(f => f.startsWith('fish_') && f.endsWith('.svg'));
   const glbFiles = fs.readdirSync(path.join(config.publicStaticDir, 'assets/fishfight/models')).filter(f => f.startsWith('fish_') && f.endsWith('.glb'));
