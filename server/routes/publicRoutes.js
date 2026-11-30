@@ -81,6 +81,15 @@ export function registerPublicRoutes(router) {
     try {
       const { publicPlayerId } = req.params;
       const { category, rarity, status, sort } = req.query || {};
+      const cleanId = (publicPlayerId || '').toLowerCase().trim();
+      const cacheKey = `col:${cleanId}:${category || 'all'}:${rarity || 'all'}:${status || 'all'}:${sort || 'rarity'}`;
+
+      const cached = profileResponseCache.get(cacheKey);
+      if (cached) {
+        res.setHeader('Cache-Control', 'public, max-age=10, stale-while-revalidate=60');
+        res.setHeader('X-Cache', 'HIT');
+        return res.status(200).json(cached);
+      }
 
       const collection = await InventoryService.getCategoryCollection({
         publicPlayerId,
@@ -97,7 +106,9 @@ export function registerPublicRoutes(router) {
         });
       }
 
+      profileResponseCache.set(cacheKey, collection);
       res.setHeader('Cache-Control', 'public, max-age=10, stale-while-revalidate=60');
+      res.setHeader('X-Cache', 'MISS');
       return res.status(200).json(collection);
     } catch (err) {
       return res.status(500).json({
@@ -111,6 +122,16 @@ export function registerPublicRoutes(router) {
   router.get('/api/public/players/:publicPlayerId/achievements', publicRateLimiter, async (req, res) => {
     try {
       const { publicPlayerId } = req.params;
+      const cleanId = (publicPlayerId || '').toLowerCase().trim();
+      const cacheKey = `ach:${cleanId}`;
+
+      const cached = profileResponseCache.get(cacheKey);
+      if (cached) {
+        res.setHeader('Cache-Control', 'public, max-age=10, stale-while-revalidate=60');
+        res.setHeader('X-Cache', 'HIT');
+        return res.status(200).json(cached);
+      }
+
       const player = await PlayerService.getPlayerByPublicId(publicPlayerId);
 
       if (!player) {
@@ -121,7 +142,9 @@ export function registerPublicRoutes(router) {
       }
 
       const achievementsData = await AchievementService.getPlayerAchievements(player.id);
+      profileResponseCache.set(cacheKey, achievementsData);
       res.setHeader('Cache-Control', 'public, max-age=10, stale-while-revalidate=60');
+      res.setHeader('X-Cache', 'MISS');
       return res.status(200).json(achievementsData);
     } catch (err) {
       return res.status(500).json({

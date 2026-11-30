@@ -30,11 +30,24 @@
         var p = window.location.pathname;
         if (p.startsWith('/u/') && p.length > 3) {
           document.documentElement.classList.add('route-profile');
-          var raw = decodeURIComponent(p.split('/')[2] || '');
+          var parts = p.split('/');
+          var raw = decodeURIComponent(parts[2] || '');
+          var tab = (parts[3] || '').toLowerCase();
           window.__PREFILL_ID__ = raw;
           if (raw) {
+            var encRaw = encodeURIComponent(raw);
             window.__EARLY_PROFILE_ID__ = raw;
-            window.__EARLY_PROFILE_PROMISE = fetch('/api/public/players/' + encodeURIComponent(raw)).catch(function() { return null; });
+            window.__EARLY_PROFILE_PROMISE = fetch('/api/public/players/' + encRaw).catch(function() { return null; });
+            if (tab === 'fish' || tab === 'mining' || tab === 'chest') {
+              window.__EARLY_TAB_KEY__ = raw + ':' + tab;
+              window.__EARLY_TAB_PROMISE = fetch('/api/public/players/' + encRaw + '/collection?category=' + encodeURIComponent(tab) + '&sort=rarity').catch(function() { return null; });
+            } else if (tab === 'achievements') {
+              window.__EARLY_TAB_KEY__ = raw + ':achievements';
+              window.__EARLY_TAB_PROMISE = fetch('/api/public/players/' + encRaw + '/achievements').catch(function() { return null; });
+            } else if (tab === 'water-castle') {
+              window.__EARLY_TAB_KEY__ = raw + ':water-castle';
+              window.__EARLY_TAB_PROMISE = fetch('/api/public/players/' + encRaw + '/water-castle').catch(function() { return null; });
+            }
           }
         } else {
           document.documentElement.classList.add('route-home');

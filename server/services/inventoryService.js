@@ -3,7 +3,7 @@ import { queryOne, queryAll, execute, withTransaction } from '../db/index.js';
 import { PlayerService } from './playerService.js';
 import { AchievementService } from './achievementService.js';
 import { sseService } from './sseService.js';
-import { catalogCache, playerCache } from './cacheService.js';
+import { catalogCache, playerCache, profileResponseCache } from './cacheService.js';
 
 export class InventoryService {
   /**
@@ -128,6 +128,7 @@ export class InventoryService {
 
     // 7. Calculate updated player statistics
     const stats = await PlayerService.getPlayerStats(player.id);
+    profileResponseCache.clear();
 
     // 8. Broadcast Real-time Server-Sent Events to open profiles
     sseService.broadcastToPlayer(player.public_player_id, 'inventory_updated', {
@@ -334,6 +335,7 @@ export class InventoryService {
     const isStillDiscovered = newQty > 0;
 
     // Broadcast SSE updates
+    profileResponseCache.clear();
     if (player) {
       sseService.broadcastToPlayer(player.public_player_id, 'inventory_updated', {
         type: 'inventory_updated',
@@ -392,6 +394,26 @@ export class InventoryService {
   }
 
   /**
+   * Loads active catalog items with rarity metadata (cached in catalogCache).
+   */
+  static async getCachedCatalogWithRarities() {
+    const cacheKey = 'active_catalog_collection_defs';
+    const cached = catalogCache.get(cacheKey);
+    if (cached) return cached;
+
+    const rows = await queryAll(
+      `SELECT 
+         ci.id, ci.category, ci.name, ci.description, ci.image_url, ci.sort_order,
+         r.id as rarity_id, r.name as rarity_name, r.display_color as rarity_color, r.sort_order as rarity_sort
+       FROM catalog_items ci
+       JOIN rarities r ON ci.rarity_id = r.id
+       WHERE ci.active = 1`
+    );
+    catalogCache.set(cacheKey, rows, 300000);
+    return rows;
+  }
+
+  /**
    * Fetches collection for public display with filtering, discovery state, and sorting.
    */
   static async getCategoryCollection({
@@ -405,62 +427,48 @@ export class InventoryService {
     const player = await PlayerService.getPlayerByPublicId(cleanId);
     if (!player) return null;
 
-    let query = `
-      SELECT 
-        ci.id, ci.category, ci.name, ci.description, ci.image_url, ci.sort_order, ci.active,
-        r.id as rarity_id, r.name as rarity_name, r.display_color as rarity_color, r.sort_order as rarity_sort,
-        COALESCE(pi.quantity, 0) as quantity,
-        pi.first_found_at, pi.last_found_at
-      FROM catalog_items ci
-      JOIN rarities r ON ci.rarity_id = r.id
-      LEFT JOIN player_inventory pi ON pi.item_id = ci.id AND pi.player_id = ?
-      WHERE ci.active = 1
-    `;
-    const params = [player.id];
+    // Fetch cached active catalog definitions and lightweight player inventory in parallel
+    const [catalogRows, invRows] = await Promise.all([
+      this.getCachedCatalogWithRarities(),
+      queryAll(
+        'SELECT item_id, quantity, first_found_at, last_found_at FROM player_inventory WHERE player_id = ? AND quantity > 0',
+        [player.id]
+      )
+    ]);
 
-    if (category && category !== 'all') {
-      query += ` AND ci.category = ?`;
-      params.push(category);
-    }
-
-    if (rarityFilter) {
-      query += ` AND r.id = ?`;
-      params.push(rarityFilter);
-    }
-
-    if (sortBy === 'quantity') {
-      query += ` ORDER BY COALESCE(pi.quantity, 0) DESC, r.sort_order DESC, ci.name ASC`;
-    } else if (sortBy === 'name') {
-      query += ` ORDER BY ci.name ASC`;
-    } else {
-      query += ` ORDER BY r.sort_order DESC, ci.sort_order ASC, ci.name ASC`;
-    }
-
-    const rows = await queryAll(query, params);
+    const invMap = new Map(invRows.map((r) => [r.item_id, r]));
 
     let discoveredCount = 0;
     let totalCount = 0;
+    const mappedItems = [];
 
-    const mappedItems = rows.map((r) => {
-      const isDiscovered = r.quantity > 0;
+    for (const c of catalogRows) {
+      if (category && category !== 'all' && c.category !== category) continue;
+      if (rarityFilter && c.rarity_id !== rarityFilter) continue;
+
+      const inv = invMap.get(c.id);
+      const quantity = inv ? Number(inv.quantity || 0) : 0;
+      const isDiscovered = quantity > 0;
       if (isDiscovered) discoveredCount++;
       totalCount++;
 
-      return {
-        id: r.id,
-        category: r.category,
-        name: r.name,
-        description: r.description,
-        imageUrl: r.image_url,
-        rarityId: r.rarity_id,
-        rarityName: r.rarity_name,
-        rarityColor: r.rarity_color,
-        quantity: r.quantity,
+      mappedItems.push({
+        id: c.id,
+        category: c.category,
+        name: c.name,
+        description: c.description,
+        imageUrl: c.image_url,
+        rarityId: c.rarity_id,
+        rarityName: c.rarity_name,
+        rarityColor: c.rarity_color,
+        quantity,
         isDiscovered,
-        firstFoundAt: r.first_found_at,
-        lastFoundAt: r.last_found_at
-      };
-    });
+        firstFoundAt: inv ? inv.first_found_at : null,
+        lastFoundAt: inv ? inv.last_found_at : null,
+        _raritySort: Number(c.rarity_sort || 0),
+        _sortOrder: Number(c.sort_order || 0)
+      });
+    }
 
     let filteredItems = mappedItems;
     if (statusFilter === 'discovered') {
@@ -468,6 +476,17 @@ export class InventoryService {
     } else if (statusFilter === 'undiscovered') {
       filteredItems = mappedItems.filter((i) => !i.isDiscovered);
     }
+
+    const cmpName = (a, b) => (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0));
+    if (sortBy === 'quantity') {
+      filteredItems.sort((a, b) => (b.quantity - a.quantity) || (b._raritySort - a._raritySort) || cmpName(a, b));
+    } else if (sortBy === 'name') {
+      filteredItems.sort(cmpName);
+    } else {
+      filteredItems.sort((a, b) => (b._raritySort - a._raritySort) || (a._sortOrder - b._sortOrder) || cmpName(a, b));
+    }
+
+    const cleanItems = filteredItems.map(({ _raritySort, _sortOrder, ...item }) => item);
 
     const completionPercentage =
       totalCount > 0 ? Math.round((discoveredCount / totalCount) * 1000) / 10 : 0;
@@ -479,7 +498,7 @@ export class InventoryService {
         total: totalCount,
         completionPercentage
       },
-      items: filteredItems
+      items: cleanItems
     };
   }
 
@@ -519,6 +538,7 @@ export class InventoryService {
     }
 
     catalogCache.clear();
+    profileResponseCache.clear();
 
     const sqlSync = `
       INSERT INTO catalog_items (id, category, name, rarity_id, description, image_url, active, sort_order, base_sale_value)

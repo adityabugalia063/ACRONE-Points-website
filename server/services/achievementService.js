@@ -1,7 +1,16 @@
 import { queryOne, queryAll, execute } from '../db/index.js';
 import { sseService } from './sseService.js';
+import { catalogCache } from './cacheService.js';
 
 export class AchievementService {
+  static async getActiveAchievements() {
+    const cached = catalogCache.get('active_achievements_defs');
+    if (cached) return cached;
+    const rows = await queryAll('SELECT * FROM achievements WHERE active = 1 ORDER BY sort_order ASC');
+    catalogCache.set('active_achievements_defs', rows, 300000);
+    return rows;
+  }
+
   /**
    * Evaluates all data-driven achievement criteria against current owned inventory.
    * Awards newly qualified badges and automatically revokes badges if an item sale
@@ -10,34 +19,32 @@ export class AchievementService {
   static async evaluatePlayerAchievements(playerId) {
     const now = Date.now();
 
-    // 1. Get all active achievement definitions
-    const achievements = await queryAll(
-      'SELECT * FROM achievements WHERE active = 1 ORDER BY sort_order ASC'
-    );
+    // 1. Fetch cached achievement defs and all player state in parallel (eliminates N+1 queries)
+    const [achievements, currentRows, invRows, pRow, castleRow] = await Promise.all([
+      this.getActiveAchievements(),
+      queryAll('SELECT * FROM player_achievements WHERE player_id = ?', [playerId]),
+      queryAll(
+        `SELECT pi.item_id, pi.quantity, ci.category 
+         FROM player_inventory pi
+         JOIN catalog_items ci ON pi.item_id = ci.id
+         WHERE pi.player_id = ? AND pi.quantity > 0 AND ci.active = 1`,
+        [playerId]
+      ),
+      queryOne('SELECT balance, attendance_streak, longest_attendance_streak FROM players WHERE id = ?', [playerId]),
+      queryOne('SELECT castle_level, total_goti_spent FROM water_castles WHERE user_id = ?', [playerId])
+    ]);
 
-    // 2. Get current player achievement states
     const existingStates = new Map();
-    const currentRows = await queryAll(
-      'SELECT * FROM player_achievements WHERE player_id = ?',
-      [playerId]
-    );
     for (const row of currentRows) {
       existingStates.set(row.achievement_id, row);
     }
 
-    // 3. Precalculate metrics for player
     const uniqueByCat = { all: 0, fish: 0, mining: 0, chest: 0 };
     const totalByCat = { all: 0, fish: 0, mining: 0, chest: 0 };
-
-    const invRows = await queryAll(
-      `SELECT pi.item_id, pi.quantity, ci.category 
-       FROM player_inventory pi
-       JOIN catalog_items ci ON pi.item_id = ci.id
-       WHERE pi.player_id = ? AND pi.quantity > 0 AND ci.active = 1`,
-      [playerId]
-    );
+    const ownedItemSet = new Set();
 
     for (const inv of invRows) {
+      ownedItemSet.add(inv.item_id);
       uniqueByCat.all += 1;
       totalByCat.all += inv.quantity;
       if (uniqueByCat[inv.category] !== undefined) {
@@ -64,10 +71,7 @@ export class AchievementService {
       WHERE player_id = ? AND achievement_id = ? AND status = 'unlocked';
     `;
 
-    const [pRow, castleRow] = await Promise.all([
-      queryOne('SELECT balance, attendance_streak, longest_attendance_streak FROM players WHERE id = ?', [playerId]),
-      queryOne('SELECT castle_level, total_goti_spent FROM water_castles WHERE user_id = ?', [playerId])
-    ]);
+    const writeOps = [];
 
     for (const ach of achievements) {
       let meetsRequirement = false;
@@ -79,12 +83,7 @@ export class AchievementService {
         const count = totalByCat[ach.category] || 0;
         meetsRequirement = count >= ach.requirement_value;
       } else if (ach.requirement_type === 'specific_item') {
-        const itemRow = await queryOne(
-          `SELECT quantity FROM player_inventory 
-           WHERE player_id = ? AND item_id = ? AND quantity > 0`,
-          [playerId, ach.code]
-        );
-        meetsRequirement = Boolean(itemRow && itemRow.quantity > 0);
+        meetsRequirement = ownedItemSet.has(ach.code);
       } else if (ach.requirement_type === 'castle_level') {
         meetsRequirement = Number(castleRow?.castle_level || 0) >= ach.requirement_value;
       } else if (ach.requirement_type === 'attendance_streak') {
@@ -99,7 +98,13 @@ export class AchievementService {
 
       if (meetsRequirement) {
         if (!currentState || currentState.status !== 'unlocked') {
-          await execute(sqlUnlock, [playerId, ach.id, now, now]);
+          writeOps.push(execute(sqlUnlock, [playerId, ach.id, now, now]));
+          existingStates.set(ach.id, {
+            achievement_id: ach.id,
+            status: 'unlocked',
+            unlocked_at: currentState?.unlocked_at || now,
+            revoked_at: null
+          });
           awarded.push({
             id: ach.id,
             name: ach.name,
@@ -110,7 +115,12 @@ export class AchievementService {
       } else {
         // Requirement is lost (e.g. final copy of item was sold)
         if (currentState && currentState.status === 'unlocked') {
-          await execute(sqlRevoke, [now, now, playerId, ach.id]);
+          writeOps.push(execute(sqlRevoke, [now, now, playerId, ach.id]));
+          existingStates.set(ach.id, {
+            ...currentState,
+            status: 'revoked',
+            revoked_at: now
+          });
           revoked.push({
             id: ach.id,
             name: ach.name,
@@ -121,48 +131,49 @@ export class AchievementService {
       }
     }
 
-    return { awarded, revoked };
+    if (writeOps.length > 0) {
+      await Promise.all(writeOps);
+    }
+
+    return { awarded, revoked, achievements, existingStates };
   }
 
   static async getPlayerAchievements(playerId) {
+    let evalResult = null;
     try {
-      await this.evaluatePlayerAchievements(playerId);
+      evalResult = await this.evaluatePlayerAchievements(playerId);
     } catch (_) {}
 
-    const rows = await queryAll(
-      `SELECT 
-         a.id, a.code, a.name, a.description, a.category, a.badge_icon,
-         a.requirement_type, a.requirement_value, a.sort_order,
-         pa.status, pa.unlocked_at, pa.revoked_at
-       FROM achievements a
-       LEFT JOIN player_achievements pa ON a.id = pa.achievement_id AND pa.player_id = ?
-       WHERE a.active = 1
-       ORDER BY a.sort_order ASC`,
-      [playerId]
-    );
+    const achievements = evalResult?.achievements || await this.getActiveAchievements();
+    let statesMap = evalResult?.existingStates;
+    if (!statesMap) {
+      const currentRows = await queryAll('SELECT * FROM player_achievements WHERE player_id = ?', [playerId]);
+      statesMap = new Map(currentRows.map((r) => [r.achievement_id, r]));
+    }
 
     let unlockedCount = 0;
-    const list = rows.map((r) => {
-      const isUnlocked = r.status === 'unlocked';
+    const list = achievements.map((a) => {
+      const pa = statesMap.get(a.id);
+      const isUnlocked = pa?.status === 'unlocked';
       if (isUnlocked) unlockedCount++;
       return {
-        id: r.id,
-        code: r.code,
-        name: r.name,
-        description: r.description,
-        category: r.category,
-        badgeIcon: r.badge_icon,
-        requirementType: r.requirement_type,
-        requirementValue: r.requirement_value,
+        id: a.id,
+        code: a.code,
+        name: a.name,
+        description: a.description,
+        category: a.category,
+        badgeIcon: a.badge_icon,
+        requirementType: a.requirement_type,
+        requirementValue: a.requirement_value,
         isUnlocked,
-        unlockedAt: r.unlocked_at,
-        revokedAt: r.revoked_at
+        unlockedAt: pa ? pa.unlocked_at : null,
+        revokedAt: pa ? pa.revoked_at : null
       };
     });
 
     return {
       unlockedCount,
-      totalCount: rows.length,
+      totalCount: achievements.length,
       achievements: list
     };
   }

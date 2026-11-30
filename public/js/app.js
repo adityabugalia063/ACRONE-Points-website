@@ -595,9 +595,16 @@ function handleInventoryUpdateEvent(publicPlayerId, data) {
 
   showToast(title, msg, data.rarityColor || '#D83C53');
 
-  // Clear tab cache on new collection events so data is refreshed
+  // Clear tab and sessionStorage cache on new collection events so data is refreshed
   state.tabCache = {};
+  state.tabCacheTs = {};
   state.profileCache = {};
+  try {
+    const cleanId = (publicPlayerId || '').toLowerCase();
+    sessionStorage.removeItem(`goti_profile_${cleanId}`);
+    if (data.category) sessionStorage.removeItem(`goti_col_${cleanId}_${data.category}`);
+    sessionStorage.removeItem(`goti_ach_${cleanId}`);
+  } catch (_) {}
 
   // Refresh current tab data
   if (state.activeTab === 'overview') {
@@ -1030,30 +1037,113 @@ async function loadFishFightSection(publicPlayerId) {
   }
 }
 
+function consumeEarlyTabPromise(tabKey) {
+  if (window.__EARLY_TAB_KEY__ === tabKey && window.__EARLY_TAB_PROMISE) {
+    const p = window.__EARLY_TAB_PROMISE;
+    window.__EARLY_TAB_KEY__ = null;
+    window.__EARLY_TAB_PROMISE = null;
+    return p;
+  }
+  return null;
+}
+
+const RARITY_RANK_MAP = { mythic: 6, legendary: 5, epic: 4, rare: 3, uncommon: 2, common: 1 };
+
+function filterAndSortCollection(baseData, filters) {
+  const { rarity, status, sort } = filters;
+  let scoped = baseData.items || [];
+  if (rarity && rarity !== 'all') {
+    scoped = scoped.filter((i) => i.rarityId === rarity);
+  }
+
+  let discoveredCount = 0;
+  for (let idx = 0; idx < scoped.length; idx++) {
+    if (scoped[idx].isDiscovered) discoveredCount++;
+  }
+  const totalCount = scoped.length;
+  const completionPercentage = totalCount > 0 ? Math.round((discoveredCount / totalCount) * 1000) / 10 : 0;
+
+  let filtered = scoped;
+  if (status === 'discovered') {
+    filtered = scoped.filter((i) => i.isDiscovered);
+  } else if (status === 'undiscovered') {
+    filtered = scoped.filter((i) => !i.isDiscovered);
+  } else {
+    filtered = scoped.slice();
+  }
+
+  if (sort === 'quantity') {
+    filtered.sort((a, b) => {
+      const qDiff = (b.quantity || 0) - (a.quantity || 0);
+      if (qDiff !== 0) return qDiff;
+      const rDiff = (RARITY_RANK_MAP[b.rarityId] || 0) - (RARITY_RANK_MAP[a.rarityId] || 0);
+      if (rDiff !== 0) return rDiff;
+      return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0);
+    });
+  } else if (sort === 'name') {
+    filtered.sort((a, b) => (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0)));
+  }
+
+  return {
+    category: baseData.category,
+    summary: {
+      discovered: discoveredCount,
+      total: totalCount,
+      completionPercentage
+    },
+    items: filtered
+  };
+}
+
 async function loadCollectionCategory(publicPlayerId, category, showLoading = true) {
   const tabContent = document.getElementById('tab-content');
-  const { rarity, status, sort, search } = state.filters;
-  const cacheKey = `${publicPlayerId}:${category}:${rarity}:${status}:${sort}`;
+  const { search } = state.filters;
+  const cleanId = (publicPlayerId || '').toLowerCase();
+  const baseKey = `${cleanId}:${category}:base`;
+  const ssKey = `goti_col_${cleanId}_${category}`;
+  const baseUrl = `/api/public/players/${encodeURIComponent(publicPlayerId)}/collection?category=${encodeURIComponent(category)}&sort=rarity`;
 
-  // Instant render from client cache (0ms)
-  if (state.tabCache[cacheKey]) {
-    state.collection = state.tabCache[cacheKey];
-    renderCollectionItems(state.tabCache[cacheKey], search);
-
-    // Silent background revalidation
-    let revalUrl = `/api/public/players/${publicPlayerId}/collection?category=${category}&sort=${sort}`;
-    if (rarity !== 'all') revalUrl += `&rarity=${rarity}`;
-    if (status !== 'all') revalUrl += `&status=${status}`;
-
-    fetch(revalUrl)
-      .then(r => r.ok ? r.json() : null)
-      .then(fresh => {
-        if (fresh) {
-          state.tabCache[cacheKey] = fresh;
-          state.collection = fresh;
-          renderCollectionItems(fresh, state.filters.search);
+  state.tabCacheTs = state.tabCacheTs || {};
+  let baseData = state.tabCache[baseKey];
+  if (!baseData) {
+    try {
+      const rawSs = sessionStorage.getItem(ssKey);
+      if (rawSs) {
+        const parsed = JSON.parse(rawSs);
+        if (parsed && parsed.data && Date.now() - (parsed.ts || 0) < 30000) {
+          baseData = parsed.data;
+          state.tabCache[baseKey] = baseData;
+          state.tabCacheTs[baseKey] = parsed.ts;
         }
-      }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  // Instant 0ms render & local filter/sort from base cache
+  if (baseData) {
+    const viewData = filterAndSortCollection(baseData, state.filters);
+    state.collection = viewData;
+    renderCollectionItems(viewData, search);
+
+    // Silent background revalidation at most every 8 seconds (zero requests on filter clicks)
+    const lastTs = state.tabCacheTs[baseKey] || 0;
+    if (showLoading && Date.now() - lastTs > 8000) {
+      fetch(baseUrl)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((fresh) => {
+          if (fresh && fresh.items) {
+            state.tabCache[baseKey] = fresh;
+            state.tabCacheTs[baseKey] = Date.now();
+            try { sessionStorage.setItem(ssKey, JSON.stringify({ ts: Date.now(), data: fresh })); } catch (_) {}
+            if (state.activeTab === category && state.publicPlayerId === publicPlayerId) {
+              const updatedView = filterAndSortCollection(fresh, state.filters);
+              state.collection = updatedView;
+              renderCollectionItems(updatedView, state.filters.search);
+            }
+          }
+        })
+        .catch(() => {});
+    }
     return;
   }
 
@@ -1061,17 +1151,17 @@ async function loadCollectionCategory(publicPlayerId, category, showLoading = tr
     tabContent.innerHTML = renderCollectionSkeleton(category);
   }
 
-  let url = `/api/public/players/${publicPlayerId}/collection?category=${category}&sort=${sort}`;
-  if (rarity !== 'all') url += `&rarity=${rarity}`;
-  if (status !== 'all') url += `&status=${status}`;
-
   try {
-    const res = await fetch(url);
+    const earlyPromise = consumeEarlyTabPromise(`${publicPlayerId}:${category}`);
+    const res = (earlyPromise ? await earlyPromise : null) || await fetch(baseUrl);
     const data = await res.json();
-    state.tabCache[cacheKey] = data;
-    state.collection = data;
+    state.tabCache[baseKey] = data;
+    state.tabCacheTs[baseKey] = Date.now();
+    try { sessionStorage.setItem(ssKey, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
 
-    renderCollectionItems(data, search);
+    const viewData = filterAndSortCollection(data, state.filters);
+    state.collection = viewData;
+    renderCollectionItems(viewData, search);
   } catch (err) {
     if (tabContent) {
       tabContent.innerHTML = `<div class="empty-state"><h3>Failed to load items</h3><p>${err.message}</p></div>`;
@@ -1081,23 +1171,48 @@ async function loadCollectionCategory(publicPlayerId, category, showLoading = tr
 
 async function loadAchievements(publicPlayerId, showLoading = true) {
   const tabContent = document.getElementById('tab-content');
-  const cacheKey = `${publicPlayerId}:achievements`;
+  const cleanId = (publicPlayerId || '').toLowerCase();
+  const cacheKey = `${cleanId}:achievements`;
+  const ssKey = `goti_ach_${cleanId}`;
+  state.tabCacheTs = state.tabCacheTs || {};
+
+  let cached = state.tabCache[cacheKey];
+  if (!cached) {
+    try {
+      const rawSs = sessionStorage.getItem(ssKey);
+      if (rawSs) {
+        const parsed = JSON.parse(rawSs);
+        if (parsed && parsed.data && Date.now() - (parsed.ts || 0) < 30000) {
+          cached = parsed.data;
+          state.tabCache[cacheKey] = cached;
+          state.tabCacheTs[cacheKey] = parsed.ts;
+        }
+      }
+    } catch (_) {}
+  }
 
   // Instant render from client cache (0ms)
-  if (state.tabCache[cacheKey]) {
-    state.achievements = state.tabCache[cacheKey];
-    renderAchievementsTab(state.tabCache[cacheKey]);
+  if (cached) {
+    state.achievements = cached;
+    renderAchievementsTab(cached);
 
-    // Silent background revalidation
-    fetch(`/api/public/players/${publicPlayerId}/achievements`)
-      .then(r => r.ok ? r.json() : null)
-      .then(fresh => {
-        if (fresh) {
-          state.tabCache[cacheKey] = fresh;
-          state.achievements = fresh;
-          renderAchievementsTab(fresh);
-        }
-      }).catch(() => {});
+    // Silent background revalidation (throttled to >8s)
+    if (Date.now() - (state.tabCacheTs[cacheKey] || 0) > 8000) {
+      fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((fresh) => {
+          if (fresh) {
+            state.tabCache[cacheKey] = fresh;
+            state.tabCacheTs[cacheKey] = Date.now();
+            try { sessionStorage.setItem(ssKey, JSON.stringify({ ts: Date.now(), data: fresh })); } catch (_) {}
+            if (state.activeTab === 'achievements' && state.publicPlayerId === publicPlayerId) {
+              state.achievements = fresh;
+              renderAchievementsTab(fresh);
+            }
+          }
+        })
+        .catch(() => {});
+    }
     return;
   }
 
@@ -1106,9 +1221,12 @@ async function loadAchievements(publicPlayerId, showLoading = true) {
   }
 
   try {
-    const res = await fetch(`/api/public/players/${publicPlayerId}/achievements`);
+    const earlyPromise = consumeEarlyTabPromise(`${publicPlayerId}:achievements`);
+    const res = (earlyPromise ? await earlyPromise : null) || await fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`);
     const data = await res.json();
     state.tabCache[cacheKey] = data;
+    state.tabCacheTs[cacheKey] = Date.now();
+    try { sessionStorage.setItem(ssKey, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
     state.achievements = data;
 
     renderAchievementsTab(data);
@@ -1901,8 +2019,9 @@ async function loadWaterCastleSection(publicPlayerId, showLoading = true) {
 
 async function fetchWaterCastleData(publicPlayerId, cacheKey, updateDomOnSuccess = true) {
   try {
+    const earlyWc = consumeEarlyTabPromise(`${publicPlayerId}:water-castle`);
     const [wcRes, econRes, txRes] = await Promise.all([
-      fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/water-castle`),
+      earlyWc || fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/water-castle`),
       state.economyInfo ? Promise.resolve(null) : fetch('/api/public/economy'),
       fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/transactions?limit=12`)
     ]);
@@ -2340,15 +2459,19 @@ function renderOverviewSkeleton() {
 
 function prefetchCategory(publicPlayerId, category) {
   if (!publicPlayerId || !category) return;
-  const cacheKey = `${publicPlayerId}:${category}:all:all:default`;
-  if (state.tabCache[cacheKey]) return;
+  const cleanId = publicPlayerId.toLowerCase();
+  const baseKey = `${cleanId}:${category}:base`;
+  if (state.tabCache[baseKey]) return;
 
-  const url = `/api/public/players/${encodeURIComponent(publicPlayerId)}/collection?category=${category}&sort=default`;
+  const url = `/api/public/players/${encodeURIComponent(publicPlayerId)}/collection?category=${encodeURIComponent(category)}&sort=rarity`;
   fetch(url)
-    .then(r => r.ok ? r.json() : null)
-    .then(data => {
-      if (data) {
-        state.tabCache[cacheKey] = data;
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data && data.items) {
+        state.tabCache[baseKey] = data;
+        state.tabCacheTs = state.tabCacheTs || {};
+        state.tabCacheTs[baseKey] = Date.now();
+        try { sessionStorage.setItem(`goti_col_${cleanId}_${category}`, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
       }
     })
     .catch(() => {});
@@ -2356,14 +2479,18 @@ function prefetchCategory(publicPlayerId, category) {
 
 function prefetchAchievements(publicPlayerId) {
   if (!publicPlayerId) return;
-  const cacheKey = `${publicPlayerId}:achievements`;
+  const cleanId = publicPlayerId.toLowerCase();
+  const cacheKey = `${cleanId}:achievements`;
   if (state.tabCache[cacheKey]) return;
 
   fetch(`/api/public/players/${encodeURIComponent(publicPlayerId)}/achievements`)
-    .then(r => r.ok ? r.json() : null)
-    .then(data => {
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
       if (data) {
         state.tabCache[cacheKey] = data;
+        state.tabCacheTs = state.tabCacheTs || {};
+        state.tabCacheTs[cacheKey] = Date.now();
+        try { sessionStorage.setItem(`goti_ach_${cleanId}`, JSON.stringify({ ts: Date.now(), data })); } catch (_) {}
       }
     })
     .catch(() => {});
