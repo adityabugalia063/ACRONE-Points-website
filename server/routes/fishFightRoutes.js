@@ -444,11 +444,13 @@ export function registerFishFightRoutes(router) {
           [player.id, now]
         ),
         queryAll(
-          `SELECT item_id, COALESCE(SUM(quantity), 0) as total
-           FROM fish_fight_inventory_reservations
-           WHERE player_id = ? AND status = 'reserved'
-           GROUP BY item_id`,
-          [player.id]
+          `SELECT r.item_id, COALESCE(SUM(r.quantity), 0) as total
+           FROM fish_fight_inventory_reservations r
+           JOIN fish_fight_matches m ON r.match_id = m.id
+           WHERE r.player_id = ? AND r.status = 'reserved'
+             AND m.status = 'preparing' AND m.prep_expires_at > ? AND m.id NOT LIKE 'ffm_ai_%'
+           GROUP BY r.item_id`,
+          [player.id, now]
         )
       ]);
 

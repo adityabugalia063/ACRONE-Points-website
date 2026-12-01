@@ -1301,7 +1301,7 @@ class FishFightApp {
 
     this.availableInventory.forEach(fish => {
       const used = usedCounts[fish.itemId] || 0;
-      const available = Math.max(0, (fish.availableQuantity || fish.ownedQuantity) - used);
+      const available = Math.max(0, (fish.availableQuantity ?? fish.ownedQuantity) - used);
 
       const chip = document.createElement('div');
       chip.className = 'ff-fish-chip';
@@ -1674,6 +1674,7 @@ class FishFightApp {
   }
 
   handleMatchFinished(replay) {
+    this._prefetchedInventory = null;
     const modal = document.getElementById('result-modal');
     const title = document.getElementById('result-title');
     const desc = document.getElementById('result-desc');

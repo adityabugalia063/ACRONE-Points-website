@@ -91,11 +91,13 @@ export class FishFightService {
         [playerId, now]
       ),
       queryAll(
-        `SELECT item_id, COALESCE(SUM(quantity), 0) as total
-         FROM fish_fight_inventory_reservations
-         WHERE player_id = ? AND status = 'reserved'
-         GROUP BY item_id`,
-        [playerId]
+        `SELECT r.item_id, COALESCE(SUM(r.quantity), 0) as total
+         FROM fish_fight_inventory_reservations r
+         JOIN fish_fight_matches m ON r.match_id = m.id
+         WHERE r.player_id = ? AND r.status = 'reserved'
+           AND m.status = 'preparing' AND m.prep_expires_at > ? AND m.id NOT LIKE 'ffm_ai_%'
+         GROUP BY r.item_id`,
+        [playerId, now]
       )
     ]);
     if (!rows.length) return 0;
@@ -587,10 +589,13 @@ export class FishFightService {
         [playerId, ...uniqueIds, now]
       ),
       queryAll(
-        `SELECT item_id, COALESCE(SUM(quantity), 0) as total FROM fish_fight_inventory_reservations
-         WHERE player_id = ? AND item_id IN (${idPlaceholders}) AND status = 'reserved' AND match_id != ?
-         GROUP BY item_id`,
-        [playerId, ...uniqueIds, matchId]
+        `SELECT r.item_id, COALESCE(SUM(r.quantity), 0) as total
+         FROM fish_fight_inventory_reservations r
+         JOIN fish_fight_matches m ON r.match_id = m.id
+         WHERE r.player_id = ? AND r.item_id IN (${idPlaceholders}) AND r.status = 'reserved'
+           AND r.match_id != ? AND m.status = 'preparing' AND m.prep_expires_at > ? AND m.id NOT LIKE 'ffm_ai_%'
+         GROUP BY r.item_id`,
+        [playerId, ...uniqueIds, matchId, now]
       )
     ]);
 
@@ -674,6 +679,12 @@ export class FishFightService {
     }
 
     await executeBatch([
+      {
+        sql: `UPDATE fish_fight_inventory_reservations SET status = 'released', released_at = ?
+              WHERE player_id = ? AND status = 'reserved' AND match_id != ?
+                AND match_id IN (SELECT id FROM fish_fight_matches WHERE status != 'preparing' OR prep_expires_at <= ?)`,
+        args: [now, playerId, matchId, now]
+      },
       {
         sql: 'DELETE FROM fish_fight_inventory_reservations WHERE match_id = ? AND player_id = ?',
         args: [matchId, playerId]
