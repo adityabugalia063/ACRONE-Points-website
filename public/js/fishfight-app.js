@@ -1,4 +1,4 @@
-import { FishFightArena3D } from './fishfight-arena3d.js';
+import { FishFightArena3D } from './fishfight-arena3d.js?v=4.3';
 
 class FishFightApp {
   constructor() {
@@ -1496,7 +1496,11 @@ class FishFightApp {
           (event) => this.handleLiveEvent(event),
           () => this.handleMatchFinished(this.currentReplay)
         );
+      } else {
+        this.arena.onWindowResize();
       }
+      requestAnimationFrame(() => this.arena?.onWindowResize());
+      setTimeout(() => this.arena?.onWindowResize(), 200);
       this.arena.setSpeed(1.0);
       this.clearBattleLog();
 

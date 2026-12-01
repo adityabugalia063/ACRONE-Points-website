@@ -195,6 +195,10 @@ export class FishFightArena3D {
     this.animate = this.animate.bind(this);
     this._onResizeBound = this.onWindowResize.bind(this);
     window.addEventListener('resize', this._onResizeBound);
+    window.addEventListener('orientationchange', this._onResizeBound);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this._onResizeBound);
+    }
     this.resumeRendering();
   }
 
@@ -221,9 +225,11 @@ export class FishFightArena3D {
 
     const width = this.container?.clientWidth || window.innerWidth;
     const height = this.container?.clientHeight || window.innerHeight;
+    const aspect = width / Math.max(1, height);
+    const camZ = aspect < 1.35 ? Math.min(38, 21 * (1.45 / Math.max(0.45, aspect))) : 21;
 
-    this.camera = new THREE.PerspectiveCamera(45, width / Math.max(1, height), 0.5, 100);
-    this.camera.position.set(0, 4.5, 21);
+    this.camera = new THREE.PerspectiveCamera(45, aspect, 0.5, 100);
+    this.camera.position.set(0, 4.5, camZ);
     this.camera.lookAt(0, 0, 0);
     this.cameraBasePos = this.camera.position.clone();
 
@@ -307,7 +313,11 @@ export class FishFightArena3D {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     if (!width || !height) return;
-    this.camera.aspect = width / height;
+    const aspect = width / height;
+    const camZ = aspect < 1.35 ? Math.min(38, 21 * (1.45 / Math.max(0.45, aspect))) : 21;
+    this.camera.aspect = aspect;
+    if (this.cameraBasePos) this.cameraBasePos.z = camZ;
+    this.camera.position.z = camZ;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
   }
