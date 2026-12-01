@@ -79,6 +79,10 @@ class FishFightApp {
     await this.restoreAuthSession();
     this.routeFromUrl();
     if (this.currentUser) {
+      // Preload 3D engine & player's Fish Fight inventory immediately in background so AI Battle opens instantaneously
+      this.ensureThreeLoaded().catch(() => {});
+      this.prefetchInventory();
+
       // Load secondary lobby catalogs after initial view renders so FCP/TTI stay instant
       const path = window.location.pathname;
       const isDirectChallengeOrMatch = path.includes('/c/') || path.includes('/match/') || url.searchParams.has('c') || url.searchParams.has('m');
@@ -89,6 +93,31 @@ class FishFightApp {
         }, 80);
       }
     }
+  }
+
+  prefetchInventory(force = false) {
+    const pubId = this.currentUser?.publicPlayerId;
+    if (!pubId) return null;
+    if (!force && this._prefetchedInventory && Date.now() - this._prefetchedInventory.ts < 20000) {
+      return Promise.resolve(this._prefetchedInventory.data);
+    }
+    if (!force && this._invFetchPromise) return this._invFetchPromise;
+
+    this._invFetchPromise = fetch(`/api/v1/fishfight/players/${encodeURIComponent(pubId)}/inventory`, {
+      credentials: 'same-origin'
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.inventory)) {
+          this._prefetchedInventory = { ts: Date.now(), pubId, data };
+        }
+        return data;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this._invFetchPromise = null;
+      });
+    return this._invFetchPromise;
   }
 
   ensureThreeLoaded() {
@@ -656,12 +685,9 @@ class FishFightApp {
     this.showStatusBanner('info', '⚔️ Creating AI Battle and verifying your fish collection...');
 
     try {
-      // Prefetch inventory and Three.js in parallel with AI match creation
+      // Reuse warm-prefetched inventory & Three.js if available, otherwise fetch in parallel with AI match creation
       this.ensureThreeLoaded().catch(() => {});
-      const knownPubId = this.currentUser?.publicPlayerId;
-      const invPromise = knownPubId
-        ? fetch(`/api/v1/fishfight/players/${encodeURIComponent(knownPubId)}/inventory`, { credentials: 'same-origin' }).catch(() => null)
-        : Promise.resolve(null);
+      const invPromise = this.prefetchInventory() || Promise.resolve(null);
 
       const res = await fetch('/api/v1/fishfight/ai/challenge', {
         method: 'POST',
@@ -700,8 +726,8 @@ class FishFightApp {
       this.clearStatusBanner();
       this.currentMatchId = data.matchId;
       this.selectedSlots = [null, null, null, null, null];
-      const prefetchedInvRes = await invPromise;
-      await this.loadMatch(data.matchId, data.match || null, prefetchedInvRes);
+      const prefetchedInvData = await invPromise;
+      await this.loadMatch(data.matchId, data.match || null, prefetchedInvData);
     } catch (err) {
       console.error('[FishFight] Error starting AI practice:', err);
       this.showStatusBanner('error', `<strong>Error starting AI battle:</strong> ${this.escapeHtml(err.message)}`);
@@ -1128,16 +1154,21 @@ class FishFightApp {
         }
       }
 
-      // Load inventory (reuse parallel fetch if pubId was already known)
+      // Load inventory (reuse warm-prefetched JSON or Response if available)
       const pubId = knownPubId || match.player1PublicId;
       const lockBtn = document.getElementById('lock-team-btn');
       if (pubId) {
-        const finalInvRes = (invRes && invRes.ok) ? invRes : await fetch(`/api/v1/fishfight/players/${encodeURIComponent(pubId)}/inventory`, {
-          credentials: 'same-origin'
-        });
-        const invData = await finalInvRes.json().catch(() => ({}));
-        if (!finalInvRes.ok) {
-          throw new Error(invData.message || 'Could not load fish inventory');
+        let invData = (invRes && Array.isArray(invRes.inventory)) ? invRes : null;
+        if (!invData) {
+          const finalInvRes = (invRes && typeof invRes.json === 'function' && invRes.ok)
+            ? invRes
+            : await fetch(`/api/v1/fishfight/players/${encodeURIComponent(pubId)}/inventory`, {
+                credentials: 'same-origin'
+              });
+          invData = await finalInvRes.json().catch(() => ({}));
+          if (!finalInvRes.ok) {
+            throw new Error(invData.message || 'Could not load fish inventory');
+          }
         }
         this.availableInventory = invData.inventory || [];
         const totalUsable = this.availableInventory.reduce((sum, f) => sum + (f.availableQuantity || 0), 0);

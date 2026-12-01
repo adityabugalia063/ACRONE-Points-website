@@ -160,6 +160,38 @@ export async function withTransaction(callback) {
 
 export { withTransaction as transaction };
 
+/**
+ * Executes multiple SQL statements atomically in a single round-trip batch.
+ * Serialized on writeQueue for write batches to preserve concurrency safety.
+ */
+export async function executeBatch(statements, mode = 'write') {
+  if (!Array.isArray(statements) || statements.length === 0) return [];
+  const run = async () => {
+    const client = getDbClient();
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await client.batch(statements, mode);
+      } catch (err) {
+        const msg = String(err?.message || err || '');
+        const isBusy = /SQLITE_BUSY|database is locked|locked/i.test(msg);
+        if (isBusy && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 25 * attempt));
+          continue;
+        }
+        throw err;
+      }
+    }
+  };
+
+  if (mode === 'write') {
+    const task = writeQueue.then(run, run);
+    writeQueue = task.catch(() => {});
+    return task;
+  }
+  return run();
+}
+
 export async function txnQueryOne(txn, sql, args = []) {
   const res = await txn.execute({ sql, args });
   return res.rows[0] || null;

@@ -60,7 +60,7 @@ export function registerFishFightRoutes(router) {
         });
       }
 
-      const match = await FishFightService.createAiMatch(player.id, aiLevel);
+      const match = await FishFightService.createAiMatch(player.id, aiLevel, player);
 
       return res.status(201).json({
         success: true,
@@ -200,14 +200,9 @@ export function registerFishFightRoutes(router) {
       const { matchId } = req.params;
       const { teamSlots, formation, tactic } = req.body || {};
 
-      const player = await queryOne('SELECT * FROM players WHERE id = ?', [req.fishFightUser.playerId]);
-      if (!player) {
-        return res.status(404).json({ error: 'PLAYER_NOT_FOUND', message: 'Authenticated player not found' });
-      }
-
       const result = await FishFightService.lockTeam(
         matchId,
-        player.id,
+        req.fishFightUser.playerId,
         teamSlots,
         formation || 'balanced',
         tactic || 'balanced'

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { queryOne, queryAll, execute, withTransaction, txnExecute, txnQueryOne } from '../db/index.js';
+import { queryOne, queryAll, execute, executeBatch } from '../db/index.js';
 import { calculateCastleAura, simulateBattle, getFormationLayout } from './fishFightCombatService.js';
 import { WaterCastleService, defaultCastleImagePath } from './waterCastleService.js';
 import { PlayerService } from './playerService.js';
@@ -398,9 +398,9 @@ export class FishFightService {
    * Creates an instantaneous, free AI battle scaled to the specified level.
    * AI locks its team immediately upon creation using batched DB operations.
    */
-  static async createAiMatch(playerId, requestedLevel = null) {
+  static async createAiMatch(playerId, requestedLevel = null, preloadedPlayer = null) {
     const [player, p1Castle, usableFishCount, combatMap] = await Promise.all([
-      queryOne('SELECT * FROM players WHERE id = ?', [playerId]),
+      preloadedPlayer ? Promise.resolve(preloadedPlayer) : queryOne('SELECT * FROM players WHERE id = ?', [playerId]),
       FishFightService.getPlayerCastleInfo(playerId),
       FishFightService.getUsableFishCount(playerId),
       FishFightService.getCombatConfigMap()
@@ -466,43 +466,38 @@ export class FishFightService {
       );
     }
 
-    await withTransaction(async (txn) => {
-      await txnExecute(
-        txn,
-        `INSERT INTO fish_fight_challenges (
+    await executeBatch([
+      {
+        sql: `INSERT INTO fish_fight_challenges (
           id, token_hash, challenger_id, target_player_id, stake_amount, status,
           created_at, expires_at, accepted_at, accepted_by_id
         ) VALUES (?, ?, ?, ?, 0, 'accepted', ?, ?, ?, ?)`,
-        [challengeId, tokenHash, player.id, aiBot.id, now, prepExpiresAt, now, aiBot.id]
-      );
-
-      await txnExecute(
-        txn,
-        `INSERT INTO fish_fight_matches (
+        args: [challengeId, tokenHash, player.id, aiBot.id, now, prepExpiresAt, now, aiBot.id]
+      },
+      {
+        sql: `INSERT INTO fish_fight_matches (
           id, challenge_id, player1_id, player2_id, status,
           p1_castle_level, p1_castle_image, p1_castle_aura,
           p2_castle_level, p2_castle_image, p2_castle_aura,
           p2_locked, p2_formation, p2_tactic,
           seed, created_at, prep_expires_at
         ) VALUES (?, ?, ?, ?, 'preparing', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-        [
+        args: [
           matchId, challengeId, player.id, aiBot.id,
           p1Castle.castle_level, p1Castle.castle_image, p1Aura,
           aiLevel, aiCastleImage, aiAura,
           aiLineup.formation, aiLineup.tactic,
           seed, now, prepExpiresAt
         ]
-      );
-
-      await txnExecute(
-        txn,
-        `INSERT INTO fish_fight_team_slots (
+      },
+      {
+        sql: `INSERT INTO fish_fight_team_slots (
           match_id, player_id, slot_number, item_id, row, position_index,
           current_hp, max_hp, attack, defence, speed, ability_id
         ) VALUES ${slotPlaceholders.join(', ')}`,
-        slotParams
-      );
-    });
+        args: slotParams
+      }
+    ], 'write');
 
     return {
       matchId,
@@ -569,8 +564,36 @@ export class FishFightService {
     }
 
     const now = Date.now();
+    const requestedCounts = {};
+    for (const id of itemIds) {
+      requestedCounts[id] = (requestedCounts[id] || 0) + 1;
+    }
 
-    const match = await queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
+    const uniqueIds = Object.keys(requestedCounts);
+    const idPlaceholders = uniqueIds.map(() => '?').join(',');
+
+    // Fetch match row, cached combat config, and player's inventory/reservations in 1 parallel RTT
+    const [match, combatMap, invRows, salesResRows, otherFfResRows] = await Promise.all([
+      queryOne('SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]),
+      FishFightService.getCombatConfigMap(),
+      queryAll(
+        `SELECT item_id, quantity FROM player_inventory WHERE player_id = ? AND item_id IN (${idPlaceholders})`,
+        [playerId, ...uniqueIds]
+      ),
+      queryAll(
+        `SELECT item_id, COALESCE(SUM(quantity), 0) as total FROM sales_reservations
+         WHERE player_id = ? AND item_id IN (${idPlaceholders}) AND status = 'reserved' AND expires_at > ?
+         GROUP BY item_id`,
+        [playerId, ...uniqueIds, now]
+      ),
+      queryAll(
+        `SELECT item_id, COALESCE(SUM(quantity), 0) as total FROM fish_fight_inventory_reservations
+         WHERE player_id = ? AND item_id IN (${idPlaceholders}) AND status = 'reserved' AND match_id != ?
+         GROUP BY item_id`,
+        [playerId, ...uniqueIds, matchId]
+      )
+    ]);
+
     if (!match) throw new Error('Match not found');
 
     if (match.status !== 'preparing') {
@@ -602,13 +625,6 @@ export class FishFightService {
     }
 
     // 1. Verify all selected fish exist in cached combat config
-    const requestedCounts = {};
-    for (const id of itemIds) {
-      requestedCounts[id] = (requestedCounts[id] || 0) + 1;
-    }
-
-    const uniqueIds = Object.keys(requestedCounts);
-    const combatMap = await FishFightService.getCombatConfigMap();
     const missingCombat = uniqueIds.filter(id => !combatMap.has(id));
     if (missingCombat.length > 0) {
       const err = new Error(`One or more selected fish do not have combat configurations: ${missingCombat.join(', ')}`);
@@ -616,27 +632,7 @@ export class FishFightService {
       throw err;
     }
 
-    // 2. Batch validate inventory quantity ownership minus active reservations
-    const idPlaceholders = uniqueIds.map(() => '?').join(',');
-    const [invRows, salesResRows, otherFfResRows] = await Promise.all([
-      queryAll(
-        `SELECT item_id, quantity FROM player_inventory WHERE player_id = ? AND item_id IN (${idPlaceholders})`,
-        [playerId, ...uniqueIds]
-      ),
-      queryAll(
-        `SELECT item_id, COALESCE(SUM(quantity), 0) as total FROM sales_reservations
-         WHERE player_id = ? AND item_id IN (${idPlaceholders}) AND status = 'reserved' AND expires_at > ?
-         GROUP BY item_id`,
-        [playerId, ...uniqueIds, now]
-      ),
-      queryAll(
-        `SELECT item_id, COALESCE(SUM(quantity), 0) as total FROM fish_fight_inventory_reservations
-         WHERE player_id = ? AND item_id IN (${idPlaceholders}) AND status = 'reserved' AND match_id != ?
-         GROUP BY item_id`,
-        [playerId, ...uniqueIds, matchId]
-      )
-    ]);
-
+    // 2. Validate inventory quantity ownership minus active reservations
     const invMap = new Map(invRows.map(r => [r.item_id, Number(r.quantity || 0)]));
     const salesResMap = new Map(salesResRows.map(r => [r.item_id, Number(r.total || 0)]));
     const otherFfResMap = new Map(otherFfResRows.map(r => [r.item_id, Number(r.total || 0)]));
@@ -656,7 +652,7 @@ export class FishFightService {
       }
     }
 
-    // 3 & 4 & 5. Atomically persist reservations, team slots, and match lock state
+    // 3 & 4 & 5. Atomically persist reservations, team slots, and match lock state in ONE batch RTT
     const layout = getFormationLayout(formation);
     const resValuesSql = uniqueIds.map(() => "(?, ?, ?, ?, ?, 'reserved', ?)").join(', ');
     const resParams = [];
@@ -677,42 +673,48 @@ export class FishFightService {
       );
     }
 
-    const updatedMatch = await withTransaction(async (txn) => {
-      await txnExecute(txn, 'DELETE FROM fish_fight_inventory_reservations WHERE match_id = ? AND player_id = ?', [matchId, playerId]);
-      await txnExecute(
-        txn,
-        `INSERT INTO fish_fight_inventory_reservations (
+    await executeBatch([
+      {
+        sql: 'DELETE FROM fish_fight_inventory_reservations WHERE match_id = ? AND player_id = ?',
+        args: [matchId, playerId]
+      },
+      {
+        sql: `INSERT INTO fish_fight_inventory_reservations (
           id, match_id, player_id, item_id, quantity, status, created_at
         ) VALUES ${resValuesSql}`,
-        resParams
-      );
-
-      await txnExecute(txn, 'DELETE FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ?', [matchId, playerId]);
-      await txnExecute(
-        txn,
-        `INSERT INTO fish_fight_team_slots (
+        args: resParams
+      },
+      {
+        sql: 'DELETE FROM fish_fight_team_slots WHERE match_id = ? AND player_id = ?',
+        args: [matchId, playerId]
+      },
+      {
+        sql: `INSERT INTO fish_fight_team_slots (
           match_id, player_id, slot_number, item_id, row, position_index,
           current_hp, max_hp, attack, defence, speed, ability_id
         ) VALUES ${slotValuesSql}`,
-        slotParams
-      );
+        args: slotParams
+      },
+      isP1
+        ? {
+            sql: 'UPDATE fish_fight_matches SET p1_locked = 1, p1_formation = ?, p1_tactic = ? WHERE id = ?',
+            args: [formation, tactic, matchId]
+          }
+        : {
+            sql: 'UPDATE fish_fight_matches SET p2_locked = 1, p2_formation = ?, p2_tactic = ? WHERE id = ?',
+            args: [formation, tactic, matchId]
+          }
+    ], 'write');
 
-      if (isP1) {
-        await txnExecute(
-          txn,
-          'UPDATE fish_fight_matches SET p1_locked = 1, p1_formation = ?, p1_tactic = ? WHERE id = ?',
-          [formation, tactic, matchId]
-        );
-      } else {
-        await txnExecute(
-          txn,
-          'UPDATE fish_fight_matches SET p2_locked = 1, p2_formation = ?, p2_tactic = ? WHERE id = ?',
-          [formation, tactic, matchId]
-        );
-      }
-
-      return await txnQueryOne(txn, 'SELECT * FROM fish_fight_matches WHERE id = ?', [matchId]);
-    });
+    const updatedMatch = {
+      ...match,
+      p1_locked: isP1 ? 1 : match.p1_locked,
+      p1_formation: isP1 ? formation : match.p1_formation,
+      p1_tactic: isP1 ? tactic : match.p1_tactic,
+      p2_locked: !isP1 ? 1 : match.p2_locked,
+      p2_formation: !isP1 ? formation : match.p2_formation,
+      p2_tactic: !isP1 ? tactic : match.p2_tactic
+    };
 
     // 6. If both players locked, verify non-AI opponent inventory ownership & run deterministic simulation!
     if (updatedMatch.p1_locked === 1 && updatedMatch.p2_locked === 1) {
@@ -830,28 +832,27 @@ export class FishFightService {
     const p1Outcome = simResult.result === 'p1_win' ? 'win' : (simResult.result === 'p2_win' ? 'loss' : 'draw');
     const p2Outcome = simResult.result === 'p2_win' ? 'win' : (simResult.result === 'p1_win' ? 'loss' : 'draw');
 
-    // Persist battle events (chunked multi-row INSERT), match completion, reservation release, and player stats atomically
-    await withTransaction(async (txn) => {
-      const CHUNK_SIZE = 50;
-      for (let i = 0; i < simResult.events.length; i += CHUNK_SIZE) {
-        const chunk = simResult.events.slice(i, i + CHUNK_SIZE);
-        const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
-        const params = [];
-        for (const evt of chunk) {
-          params.push(matchId, evt.roundNumber, evt.sequenceOrder, evt.eventType, JSON.stringify(evt.payload), now);
-        }
-        await txnExecute(
-          txn,
-          `INSERT INTO fish_fight_battle_events (
-            match_id, round_number, sequence_order, event_type, payload_json, created_at
-          ) VALUES ${placeholders}`,
-          params
-        );
+    // Persist battle events (chunked multi-row INSERT), match completion, reservation release, and player stats in ONE batch RTT
+    const batchStmts = [];
+    const CHUNK_SIZE = 50;
+    for (let i = 0; i < simResult.events.length; i += CHUNK_SIZE) {
+      const chunk = simResult.events.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+      const params = [];
+      for (const evt of chunk) {
+        params.push(matchId, evt.roundNumber, evt.sequenceOrder, evt.eventType, JSON.stringify(evt.payload), now);
       }
+      batchStmts.push({
+        sql: `INSERT INTO fish_fight_battle_events (
+          match_id, round_number, sequence_order, event_type, payload_json, created_at
+        ) VALUES ${placeholders}`,
+        args: params
+      });
+    }
 
-      await txnExecute(
-        txn,
-        `UPDATE fish_fight_matches SET
+    batchStmts.push(
+      {
+        sql: `UPDATE fish_fight_matches SET
           status = 'completed',
           started_at = COALESCE(started_at, ?),
           result = ?,
@@ -859,18 +860,17 @@ export class FishFightService {
           total_rounds = ?,
           completed_at = ?
          WHERE id = ?`,
-        [now, simResult.result, simResult.winnerId, simResult.totalRounds, now, matchId]
-      );
+        args: [now, simResult.result, simResult.winnerId, simResult.totalRounds, now, matchId]
+      },
+      {
+        sql: "UPDATE fish_fight_inventory_reservations SET status = 'released', released_at = ? WHERE match_id = ?",
+        args: [now, matchId]
+      },
+      FishFightService.buildProfileStatUpsertStmt(match.player1_id, p1Outcome, now),
+      FishFightService.buildProfileStatUpsertStmt(match.player2_id, p2Outcome, now)
+    );
 
-      await txnExecute(
-        txn,
-        "UPDATE fish_fight_inventory_reservations SET status = 'released', released_at = ? WHERE match_id = ?",
-        [now, matchId]
-      );
-
-      await FishFightService.updatePlayerStats(match.player1_id, p1Outcome, txn, now);
-      await FishFightService.updatePlayerStats(match.player2_id, p2Outcome, txn, now);
-    });
+    await executeBatch(batchStmts, 'write');
 
     const stakePerPlayer = match.stake_per_player || 0;
     const totalPool = stakePerPlayer * 2;
@@ -997,52 +997,43 @@ export class FishFightService {
   }
 
   /**
-   * Updates player win/loss/draw/streak standing atomically (reusing txn when supplied).
+   * Builds a single-statement atomic SQLite upsert for player win/loss/draw/streak standing.
    */
-  static async updatePlayerStats(playerId, outcome, txn = null, nowTs = null) {
-    const now = nowTs || Date.now();
-    const runExec = (sql, params) => (txn ? txnExecute(txn, sql, params) : execute(sql, params));
-    const runOne = (sql, params) => (txn ? txnQueryOne(txn, sql, params) : queryOne(sql, params));
-
-    await runExec(
-      `INSERT OR IGNORE INTO fish_fight_profiles (
+  static buildProfileStatUpsertStmt(playerId, outcome, nowTs = Date.now()) {
+    const w = outcome === 'win' ? 1 : 0;
+    const l = outcome === 'loss' ? 1 : 0;
+    const d = outcome === 'draw' ? 1 : 0;
+    const f = outcome === 'forfeit' ? 1 : 0;
+    return {
+      sql: `INSERT INTO fish_fight_profiles (
         player_id, total_matches, wins, losses, draws, forfeits, current_streak, longest_streak, updated_at
-      ) VALUES (?, 0, 0, 0, 0, 0, 0, 0, ?)`,
-      [playerId, now]
-    );
+      ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(player_id) DO UPDATE SET
+        total_matches = total_matches + 1,
+        wins = wins + excluded.wins,
+        losses = losses + excluded.losses,
+        draws = draws + excluded.draws,
+        forfeits = forfeits + excluded.forfeits,
+        current_streak = CASE
+          WHEN excluded.wins = 1 THEN current_streak + 1
+          WHEN excluded.losses = 1 OR excluded.forfeits = 1 THEN 0
+          ELSE current_streak
+        END,
+        longest_streak = CASE
+          WHEN excluded.wins = 1 AND (current_streak + 1) > longest_streak THEN current_streak + 1
+          ELSE longest_streak
+        END,
+        updated_at = excluded.updated_at`,
+      args: [playerId, w, l, d, f, w, w, nowTs]
+    };
+  }
 
-    const profile = await runOne('SELECT * FROM fish_fight_profiles WHERE player_id = ?', [playerId]);
-    let wins = profile.wins;
-    let losses = profile.losses;
-    let draws = profile.draws;
-    let forfeits = profile.forfeits;
-    let currentStreak = profile.current_streak;
-    let longestStreak = profile.longest_streak;
-
-    if (outcome === 'win') {
-      wins++;
-      currentStreak++;
-      if (currentStreak > longestStreak) longestStreak = currentStreak;
-    } else if (outcome === 'loss') {
-      losses++;
-      currentStreak = 0;
-    } else if (outcome === 'forfeit') {
-      forfeits++;
-      currentStreak = 0;
-    } else if (outcome === 'draw') {
-      draws++;
-      // Streak unaffected by draws
-    }
-
-    const totalMatches = wins + losses + draws + forfeits;
-
-    await runExec(
-      `UPDATE fish_fight_profiles SET
-        total_matches = ?, wins = ?, losses = ?, draws = ?, forfeits = ?,
-        current_streak = ?, longest_streak = ?, updated_at = ?
-       WHERE player_id = ?`,
-      [totalMatches, wins, losses, draws, forfeits, currentStreak, longestStreak, now, playerId]
-    );
+  /**
+   * Updates player win/loss/draw/streak standing atomically.
+   */
+  static async updatePlayerStats(playerId, outcome, nowTs = null) {
+    const stmt = FishFightService.buildProfileStatUpsertStmt(playerId, outcome, nowTs || Date.now());
+    await execute(stmt.sql, stmt.args);
   }
 
   /**
