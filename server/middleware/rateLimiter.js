@@ -61,5 +61,5 @@ class RateLimiter {
   }
 }
 
-export const publicRateLimiter = new RateLimiter(60000, 120).getMiddleware();
-export const botRateLimiter = new RateLimiter(60000, 240).getMiddleware();
+export const publicRateLimiter = new RateLimiter(60000, 180).getMiddleware();
+export const botRateLimiter = new RateLimiter(60000, 1200).getMiddleware();

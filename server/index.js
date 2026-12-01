@@ -110,13 +110,59 @@ router.use((req, res, next) => {
   next();
 });
 
+// Buffer raw request body helper so cold-start DB checks never lose incoming POST streams
+function bufferIncomingBody(req) {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH') {
+    return Promise.resolve();
+  }
+  if (req.body !== undefined || req.readableEnded || typeof req.on !== 'function') {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let bodyData = '';
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      req.rawBody = bodyData;
+      if (bodyData) {
+        try {
+          req.body = JSON.parse(bodyData);
+        } catch (_) {
+          req.body = {};
+        }
+      } else {
+        req.body = {};
+      }
+      resolve();
+    };
+    req.on('data', (chunk) => {
+      bodyData += chunk;
+      if (bodyData.length > 1e6) {
+        req._payloadTooLarge = true;
+        finished = true;
+        resolve();
+      }
+    });
+    req.on('end', done);
+    req.on('error', done);
+  });
+}
+
 // 3. Global Middleware: Body Parser for POST/PUT requests
 router.use((req, res, next) => {
   if (req.method !== 'POST' && req.method !== 'PUT' && req.method !== 'PATCH') {
     return next();
   }
 
-  // If already parsed by host environment (including empty {} body on Vercel) or stream already ended
+  if (req._payloadTooLarge) {
+    res.writeHead(413, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE', message: 'Payload exceeded 1MB limit' }));
+    return;
+  }
+
+  // If already parsed by host environment or early cold-start buffer
   if (req.body !== undefined || req.readableEnded || typeof req.on !== 'function') {
     if (typeof req.body === 'string') {
       req.rawBody = req.body;
@@ -218,8 +264,11 @@ function sendStatic(req, res, filePath, contentType, cacheControl = 'public, max
  */
 export async function app(req, res) {
   try {
-    // Ensure DB is initialized
-    await ensureDbReady();
+    // Buffer incoming POST body in parallel with cold-start DB check so streams never drop
+    await Promise.all([
+      ensureDbReady(),
+      bufferIncomingBody(req)
+    ]);
 
     // Vercel rewrite restoration guard: restore original route if received as /api/index.js
     if (req.url && (req.url.startsWith('/api/index.js') || req.url.startsWith('/api/index'))) {

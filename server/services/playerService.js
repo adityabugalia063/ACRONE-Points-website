@@ -11,12 +11,13 @@ export class PlayerService {
    * Updates display name and avatar on every call.
    * Preserves existing publicPlayerId and never creates duplicates.
    */
-  static async upsertPlayer({ youtubeChannelId, displayName, avatarUrl }) {
+  static async upsertPlayer({ youtubeChannelId, displayName, avatarUrl, siteBaseUrl = null }) {
     if (!youtubeChannelId || typeof youtubeChannelId !== 'string') {
       throw new Error('youtubeChannelId is required');
     }
     const cleanName = (displayName || 'Collector').trim();
     const cleanAvatar = avatarUrl || '';
+    const baseUrl = (siteBaseUrl || config.siteBaseUrl || 'http://localhost:3000').replace(/\/+$/, '');
     const now = Date.now();
 
     // Check if player already exists
@@ -42,7 +43,7 @@ export class PlayerService {
         publicPlayerId: existing.public_player_id,
         displayName: cleanName,
         avatarUrl: cleanAvatar,
-        collectionUrl: `${config.siteBaseUrl}/u/${existing.public_player_id}`,
+        collectionUrl: `${baseUrl}/u/${existing.public_player_id}`,
         isNewPlayer: false
       };
     }
@@ -75,7 +76,7 @@ export class PlayerService {
       publicPlayerId,
       displayName: cleanName,
       avatarUrl: cleanAvatar,
-      collectionUrl: `${config.siteBaseUrl}/u/${publicPlayerId}`,
+      collectionUrl: `${baseUrl}/u/${publicPlayerId}`,
       isNewPlayer: true
     };
   }

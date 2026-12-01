@@ -121,8 +121,8 @@ export class FishFightService {
   /**
    * Creates a new friend challenge with a 60-second expiry window.
    */
-  static async createChallenge(challengerId, targetPlayerId = null, stakeAmount = 0) {
-    const challenger = await queryOne('SELECT * FROM players WHERE id = ?', [challengerId]);
+  static async createChallenge(challengerId, targetPlayerId = null, stakeAmount = 0, challengerPlayer = null) {
+    const challenger = challengerPlayer || await queryOne('SELECT * FROM players WHERE id = ?', [challengerId]);
     if (!challenger) {
       throw new Error('Challenger player not found');
     }

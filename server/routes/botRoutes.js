@@ -7,7 +7,22 @@ import { FishFightService } from '../services/fishFightService.js';
 import { verifyBotAuth } from '../middleware/auth.js';
 import { botRateLimiter } from '../middleware/rateLimiter.js';
 import { queryOne, queryAll } from '../db/index.js';
+import { config } from '../config.js';
 import { profileResponseCache, playerCache, searchCache } from '../services/cacheService.js';
+
+function resolveRequestBaseUrl(req) {
+  const configured = (config.siteBaseUrl || '').replace(/\/+$/, '');
+  const host = req.headers?.['x-forwarded-host'] || req.headers?.host;
+  if (configured && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured)) {
+    return configured;
+  }
+  if (host) {
+    const rawProto = req.headers?.['x-forwarded-proto'] || (config.isProduction || config.isVercel ? 'https' : 'http');
+    const proto = String(rawProto).split(',')[0].trim() || 'https';
+    return `${proto}://${host}`;
+  }
+  return configured || 'http://localhost:3000';
+}
 
 export function registerBotRoutes(router) {
   // 1. Health Check (Open to hosting probes & authenticated bot checks)
@@ -64,7 +79,8 @@ export function registerBotRoutes(router) {
       const result = await PlayerService.upsertPlayer({
         youtubeChannelId,
         displayName,
-        avatarUrl
+        avatarUrl,
+        siteBaseUrl: resolveRequestBaseUrl(req)
       });
 
       profileResponseCache.clear();
@@ -480,24 +496,22 @@ export function registerBotRoutes(router) {
         return res.status(400).json({ error: 'INVALID_REQUEST', message: 'youtubeChannelId is required' });
       }
 
-      const player = await PlayerService.upsertPlayer({
-        youtubeChannelId,
-        displayName: displayName || 'Challenger',
-        avatarUrl: avatarUrl || ''
-      });
+      const [player, target] = await Promise.all([
+        PlayerService.upsertPlayer({
+          youtubeChannelId,
+          displayName: displayName || 'Challenger',
+          avatarUrl: avatarUrl || ''
+        }),
+        targetYoutubeChannelId
+          ? queryOne('SELECT id FROM players WHERE youtube_channel_id = ?', [targetYoutubeChannelId])
+          : Promise.resolve(null)
+      ]);
 
-      let targetPlayerId = null;
-      if (targetYoutubeChannelId) {
-        const target = await queryOne('SELECT id FROM players WHERE youtube_channel_id = ?', [targetYoutubeChannelId]);
-        if (target) targetPlayerId = target.id;
-      }
-
+      const targetPlayerId = target ? target.id : null;
       const parsedStake = Math.max(0, parseInt(stakeAmount, 10) || 0);
-      const challenge = await FishFightService.createChallenge(player.id, targetPlayerId, parsedStake);
+      const challenge = await FishFightService.createChallenge(player.id, targetPlayerId, parsedStake, player);
 
-      const host = req.headers.host || 'localhost:3000';
-      const proto = req.headers['x-forwarded-proto'] || 'http';
-      const fullUrl = `${proto}://${host}/fishfight/c/${challenge.token}`;
+      const fullUrl = `${resolveRequestBaseUrl(req)}/fishfight/c/${challenge.token}`;
 
       return res.status(200).json({
         success: true,
